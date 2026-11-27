@@ -1,48 +1,53 @@
-// Figure sources: where particles can go. Both kinds end as a density map plus channel maps.
+// Figure sources: where particles can go.
+//
+// A figure is final maps plus placement. Producing the maps (filters, tone curves, text
+// rasterization) happens upstream: in the editor for compositions, in the DOM adapter for text.
 
 import type { Vec2 } from './math';
 
-export type FigureSource = ImageFigure | MaskFigure;
-
 export type Fit = 'contain' | 'cover';
 
-export type FigureTransform = { x: number; y: number; scale: number; rotation: number; fit: Fit };
-
-export type ImageFigure = {
-  kind: 'image';
-  image: ImageBitmap | string;           // bitmap, or URL the engine fetches
-  space: 'viewport';
-  transform: FigureTransform;
-  filters: Filter[];                     // run in order; their output becomes density
-  tone?: 'linear' | 'square' | number;   // exponent on density; default 'square'
-  bindings: Binding[];
-  grid?: number;                         // relax grid override; engine picks by default
+export type FigureTransform = {
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  fit: Fit;
 };
 
-export type MaskFigure = {
-  kind: 'mask';
-  mask: ImageBitmap;                     // alpha = glyph coverage = density
-  space: 'document';
-  rect: { x: number; y: number; w: number; h: number };  // document CSS px
-  color: [number, number, number, number];
+export type FigurePlacement =
+  | { space: 'viewport'; transform: FigureTransform }                         // compositions
+  | { space: 'document'; rect: { x: number; y: number; w: number; h: number } };  // DOM text, CSS px
+
+export type FigureSource = {
+  /** Final density in the red channel (or alpha for glyph masks); no further shaping is applied. */
+  density: ImageBitmap;
+
+  /** Color channel. Either a map, or one solid color such as a glyph's computed CSS color. */
+  color?: ImageBitmap | [number, number, number, number];
+
+  placement: FigurePlacement;
   bindings?: Binding[];
-};
 
-export type Filter =
-  | { type: 'saturation'; amount: number }
-  | { type: 'invert' }
-  | { type: 'levels'; black: number; white: number; gamma: number }
-  | { type: 'contrast'; amount: number }
-  | { type: 'blur'; radius: number }
-  | { type: 'edge'; amount: number }
-  | { type: string; [param: string]: unknown };
+  /** Relax grid override; the engine picks one by default. */
+  grid?: number;
+};
 
 export type Binding = {
-  from: 'density' | 'source.rgb' | 'source.a' | 'source.luma' | 'filtered.luma';
+  from: 'density' | 'color' | 'luma';
   to: 'size' | 'color' | 'alpha';
   curve?: Vec2[];                        // piecewise-linear; identity by default
 };
 
-export type FigurePatch = Partial<Pick<ImageFigure, 'transform' | 'filters' | 'tone' | 'bindings' | 'grid'>> & {
+export type FigurePatch = {
+  /** Replace the maps; particles keep relaxing toward the new density. */
+  density?: ImageBitmap;
+  color?: FigureSource['color'];
+
+  placement?: FigurePlacement;
+  bindings?: Binding[];
+  grid?: number;
+
+  /** Slow outward scale about the density-weighted center. */
   drift?: { scaleRatePerSec: number };
 };

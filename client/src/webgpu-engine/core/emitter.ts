@@ -8,8 +8,12 @@ export class Emitter<Events extends Record<string, Listener>> {
 
   on<K extends keyof Events>(event: K, cb: Events[K]): Unsub {
     let set = this.listeners.get(event);
-    if (!set) this.listeners.set(event, (set = new Set()));
+    if (!set) {
+      set = new Set();
+      this.listeners.set(event, set);
+    }
     set.add(cb);
+
     return () => set.delete(cb);
   }
 

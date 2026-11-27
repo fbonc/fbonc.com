@@ -68,9 +68,8 @@ interface ParticleEngine {
 
   // nouns and pool policy
   createFigure(src: FigureSource): Promise<FigureH>;
-  updateFigure(f: FigureH, patch: FigurePatch): void;  // filters, bindings, tone, transform + drift
+  updateFigure(f: FigureH, patch: FigurePatch): void;  // maps, placement, bindings, grid, drift
   registerBehavior(def: BehaviorDef): BehaviorH;
-  registerFilter(def: FilterDef): void;                // custom figure filter pass
   createTroupe(name?: string): TroupeH;
   destroyTroupe(t: TroupeH): void;
   setAmbient(count: number): void;                     // default 0; spawn or retire to reach count
@@ -114,10 +113,9 @@ type BehaviorDef = {
 | `init` / `dispose` | Get the GPU device (async, so it returns a promise; rejects without WebGPU); allocate the initial capacity | maxParticles is the hard cap that track budgets are checked against. Below it, capacity grows on demand |
 | `frame` | Read back events, encode one frame, submit | The host owns the clock, so the director tick and the engine frame run in one requestAnimationFrame callback, in a fixed order. Tests can step time by hand |
 | `setView` | Viewport size, device pixel ratio, scroll | The engine never reads the DOM. The adapter pushes these in, and scroll keeps document-space targets aligned |
-| `createFigure` | Upload density and channel maps from an image or glyph mask; run the filter chain | Figures are the only kind of target. Stipples and text both go through it |
-| `updateFigure` | Change filters, bindings, tone or transform (including drift rate) on a live figure | Editor sliders and the slow outward drift. Re-creating the figure would re-upload its textures and reset relaxation |
+| `createFigure` | Upload final density and color maps with their placement | Figures are the only kind of target. Stipples and text both go through it |
+| `updateFigure` | Replace maps, or change placement, bindings, grid or drift rate on a live figure | Editor previews and the slow outward drift. Particles keep relaxing toward the new figure instead of restarting |
 | `registerBehavior` | Add a WGSL behavior; return a handle | Behaviors are an open set. The handle keeps WGSL out of the director |
-| registerFilter | Add a WGSL filter pass that figures can use in their filter chain | Filters are an open set, like behaviors; the editor lists whatever is registered |
 | `createTroupe` / `destroyTroupe` | Claim or free a troupe slot | The director's only unit of ownership. It refers to "the gallery" instead of particle indices, which is what makes the backend swappable |
 | `setAmbient` | Set how many unowned particles drift visibly | Ambient is the one population no troupe owns |
 | `recruit` | Add n members from ambient or spawn origins, tried in order | Membership. A burst from a click needs particles and no figure |
@@ -130,6 +128,7 @@ type BehaviorDef = {
 
 - `createPointSet`: nothing used it once text became glyph figures. Add it back if explicit point targets (e.g. a sampled SVG path) are ever needed.
 - `setFieldTransform`: folded into `updateFigure`.
+- `registerFilter`, the filter chain and the tone curve: image processing is authoring, so it belongs to the editor. The engine takes final maps; see Figure and parameter types.
 - The count argument on `release`: restored once membership became its own concern.
 
 **Also cut:** `impulse`. A kick is now a behavior (`explode`) that applies its Δv on its first substep, so kicks are as open-ended as any other behavior, and the contract loses a method and a closed enum.
@@ -142,59 +141,45 @@ type BehaviorDef = {
 
 ## Figure and parameter types
 
-A figure comes from one of two sources: an image placed in viewport space, or a glyph mask the DOM adapter produced in document space. Both end as a density map plus channel maps.
+A figure is final maps plus a placement. The engine does no image processing: compositions arrive with maps the editor already baked, and text arrives as a glyph mask the DOM adapter rasterized. Both use the same shape.
 
 ```ts
-type FigureSource = ImageFigure | MaskFigure;
-
-type ImageFigure = {
-  kind: 'image';
-  image: ImageBitmap | string;           // bitmap, or URL the engine fetches
-  space: 'viewport';
-  transform: { x: number; y: number; scale: number; rotation: number; fit: 'contain' | 'cover' };
-  filters: Filter[];                     // run in order; their output becomes density
-  tone?: 'linear' | 'square' | number;   // exponent on density; default 'square' (ρ²)
-  bindings: Binding[];
-  grid?: number;                         // relax grid override; engine picks by default
-};
-
-type MaskFigure = {
-  kind: 'mask';
-  mask: ImageBitmap;                     // alpha = glyph coverage = density
-  space: 'document';
-  rect: { x: number; y: number; w: number; h: number };  // document CSS px
-  color: [number, number, number, number];             // computed CSS color
+type FigureSource = {
+  density: ImageBitmap;                       // final density: red channel, or alpha for glyph masks
+  color?: ImageBitmap | [number, number, number, number];  // a map, or one solid color (a glyph's CSS color)
+  placement: FigurePlacement;
   bindings?: Binding[];
+  grid?: number;                              // relax grid override; engine picks by default
 };
 
-type Filter =
-  | { type: 'saturation'; amount: number }
-  | { type: 'invert' }
-  | { type: 'levels'; black: number; white: number; gamma: number }
-  | { type: 'contrast'; amount: number }
-  | { type: 'blur'; radius: number }
-  | { type: 'edge'; amount: number }
-  | { type: string; [param: string]: unknown };  // registered with registerFilter
+type FigurePlacement =
+  | { space: 'viewport'; transform: { x: number; y: number; scale: number; rotation: number; fit: 'contain' | 'cover' } }
+  | { space: 'document'; rect: { x: number; y: number; w: number; h: number } };  // document CSS px
 
 type Binding = {
-  from: 'density' | 'source.rgb' | 'source.a' | 'source.luma' | 'filtered.luma';
+  from: 'density' | 'color' | 'luma';
   to: 'size' | 'color' | 'alpha';
-  curve?: [number, number][];            // piecewise-linear; identity by default
+  curve?: [number, number][];                 // piecewise-linear; identity by default
 };
 
-type FigurePatch = Partial<Pick<ImageFigure, 'transform' | 'filters' | 'tone' | 'bindings' | 'grid'>> & {
-  drift?: { scaleRatePerSec: number };   // slow outward scale about the density-weighted center
+type FigurePatch = {
+  density?: ImageBitmap;                      // replace maps; particles keep relaxing toward them
+  color?: FigureSource['color'];
+  placement?: FigurePlacement;
+  bindings?: Binding[];
+  grid?: number;
+  drift?: { scaleRatePerSec: number };        // slow outward scale about the density-weighted center
 };
 
-type ParamSchema = Record<string, 'f32' | 'u32' | 'vec2' | 'vec4' | 'color' | { enum: string[] }>;
+type ParamSchema = Record<string, ParamType | { type: ParamType; default?: number | number[] | string }>;
+type ParamType = 'f32' | 'u32' | 'vec2' | 'vec4' | 'color' | { enum: string[] };
 type Params = Record<string, number | number[] | string>;  // enum values by name
 ```
 
-- **`source.*` vs `filtered.*`.** `source` channels read the original image, so filters that shape density (invert, desaturate) don't change the colors particles take. `filtered.luma` reads the end of the chain.
-- **Density.** For images: the filtered luminance, then the tone curve. For masks: alpha.
-- **Parameter packing.** Params pack into the troupe slot's 64 floats in declaration order, with vec2 on 8-byte and vec4/color on 16-byte alignment. An `enum` is a u32 index into its list. `registerBehavior` rejects a schema that doesn't fit.
-- **Compositions.** A composition JSON is an `ImageFigure` plus two director-level fields: `count` (the troupe size to use) and `hold` (the drift rate while held).
-- **Custom filters.** `registerFilter({ type, params: ParamSchema, wgsl })` adds a fragment pass that reads the previous pass's texture and writes the next. The editor lists registered filters by type.
+- **Density is final.** Filters, tone curves and any other shaping happen before `createFigure`. The engine only samples the map.
+- **Loading is the host's job.** The engine takes `ImageBitmap`s, never URLs; the director fetches composition assets, as the adapter reads the DOM.
+- **Parameter packing.** Params pack into the troupe slot's 64 floats in declaration order, with vec2 on 8-byte and vec4/color on 16-byte alignment. An `enum` is a u32 index into its list. A param left out takes its schema default. `registerBehavior` rejects a schema that doesn't fit.
+- **Compositions.** A composition asset is a figure's maps and placement plus two director-level fields: `count` (the troupe size to use) and `hold` (the drift rate while held). See Editor.
 
 ## GPU state
 
@@ -354,7 +339,7 @@ Events read back during one `frame` are delivered at the start of a later frame,
 
 Stipples are damped weighted Lloyd relaxation running live on the GPU. Each run lands in a different local optimum, but every run gives the same overall look for a given figure. One kernel serves compositions, glyph masks and the editor preview.
 
-**Figure.** A density map plus channel maps (color, size, anything else), produced by the figure's filter chain as GPU passes. It also carries its channel bindings and a transform into viewport space. Sources: a composition (image, transform, filters), or a glyph mask from the DOM adapter.
+**Figure.** A final density map plus channel maps, with its channel bindings and a placement. Sources: a composition baked by the editor, or a glyph mask from the DOM adapter.
 
 **One relaxation run, for each relaxing troupe**
 
@@ -371,7 +356,7 @@ Stipples are damped weighted Lloyd relaxation running live on the GPU. Each run 
 
 **Relax outward.** While a stipple holds, `updateFigure` scales the figure slowly about its density-weighted center. The particles follow through relaxation, so the image is a valid stipple at every instant.
 
-**Tone curve.** In 2D, a converged weighted stipple puts dot density in proportion to √ρ. The density curve therefore defaults to ρ², so editor sliders change dot density linearly.
+**Tone curve.** In 2D, a converged weighted stipple puts dot density in proportion to √ρ. The editor therefore bakes density as ρ² by default, so its sliders change dot density linearly. The engine applies no curve of its own.
 
 **Determinism.** Integer atomics are order-independent, so a run depends only on where the particles started. All variation between runs comes from where particles were when the assignment began.
 
@@ -518,7 +503,7 @@ The adapter is the only module that touches the DOM. It turns elements into figu
 interface DomAdapter {
   bind(name: string, el: Element, opts?: { text?: boolean; events?: ('click' | 'visible')[] }): void;
   unbind(name: string): void;
-  sample(name: string): Promise<MaskFigure>;     // glyph mask from the element's current layout
+  sample(name: string): Promise<FigureSource>;   // glyph mask from the element's current layout
   crossfade(name: string, dir: 'in' | 'out', ms: number): Promise<void>;
   setOpacity(name: string, value: number): void;
   onEvent(cb: (e: DomEvent) => void): Unsub;      // wired to the director
@@ -545,7 +530,7 @@ adapter.onEvent((e) => director.dispatch(e));
 
 1. Collect line boxes: walk the element's text nodes and call `Range.getClientRects` on each.
 2. Rebuild each line with `fillText` on an OffscreenCanvas at device pixel ratio, using the element's computed font, letter-spacing and color. There is no shippable API that rasterizes arbitrary DOM, so each element type gets an adapter of its own: text first, `<img>` next.
-3. The mask becomes a document-space figure source. Coverage gives density; computed color gives the color channel.
+3. The mask becomes a document-space figure source. Coverage gives density; computed color is its solid color.
 
 **Observation.** `ResizeObserver` and `MutationObserver` on bound elements, plus `document.fonts.ready`. Any change re-samples and sends the director a `layoutChanged(el)` event. The director decides whether to re-assign; re-assigning rematches from live positions.
 
@@ -555,38 +540,46 @@ adapter.onEvent((e) => director.dispatch(e));
 
 ## Editor (separate tool)
 
-The editor is a separate app built on the same engine. It authors compositions and previews them with the live stipple kernel, so what you see in the editor is what the site renders. It exports a composition, never particle positions.
+The editor is a separate app. It owns all image processing: it runs the filter chain and tone curve itself, bakes the final maps, and previews them with the same engine, so what you see in the editor is what the site renders. It exports a composition, never particle positions.
 
 **What it edits**
 
 - **Placement:** position, rotation and scale in normalized viewport space, plus a fit mode, previewed at several aspect ratios.
-- **Filter chain:** an ordered list of GPU passes: saturation, inversion, levels and gamma, contrast, blur, edge boost. Extensible: each filter is a WGSL fragment pass with a parameter schema.
+- **Filter chain:** an ordered list of passes: saturation, inversion, levels and gamma, contrast, blur, edge boost. It runs in the editor, which may implement and extend it however it likes.
 - **Stipple parameters:** particle count, tone curve (default ρ²), relaxation gain, and an optional grid resolution that overrides the engine's automatic choice.
 - **Channel bindings:** map → particle attribute through a curve, e.g. density → size, source RGB → color. A new attribute is a new binding, with no format change.
 - **Hold behavior:** drift rate for relaxing outward.
 
-**What the engine must expose to support it:** `createFigure` from an image plus filter chain, live re-parameterization of filters and bindings without re-creating the figure, and an `assign` to a figure. `updateFigure` exists for the editor, and the site may use it as well. The editor needs no private API.
+**What the engine must expose to support it:** `createFigure` from maps, `updateFigure` to swap maps and change bindings without re-creating the figure, and an `assign` to a figure. The site uses the same calls. The editor needs no private API.
 
-**Composition asset** (one JSON file plus the source image)
+**Composition asset** (one JSON file plus baked maps)
 
 ```json
 {
   "version": 1,
-  "image": "portrait.webp",
+  "density": "portrait.density.png",
+  "color": "portrait.png",
   "transform": { "x": 0.5, "y": 0.5, "scale": 0.8, "rotation": 0, "fit": "contain" },
-  "filters": [
-    { "type": "saturation", "amount": 0 },
-    { "type": "invert" },
-    { "type": "levels", "black": 0.08, "white": 0.92, "gamma": 1.1 }
-  ],
-  "stipple": { "count": 30000, "tone": "square", "gain": 0.6, "grid": 1024 },
+  "count": 30000,
+  "grid": 1024,
   "bindings": [
     { "from": "density", "to": "size", "curve": [[0, 1.0], [1, 3.5]] },
-    { "from": "source.rgb", "to": "color" }
+    { "from": "color", "to": "color" }
   ],
-  "hold": { "scaleRatePerSec": 0.004 }
+  "hold": { "scaleRatePerSec": 0.004 },
+  "editor": {
+    "image": "portrait.webp",
+    "filters": [
+      { "type": "saturation", "amount": 0 },
+      { "type": "invert" },
+      { "type": "levels", "black": 0.08, "white": 0.92, "gamma": 1.1 }
+    ],
+    "tone": "square"
+  }
 }
 ```
+
+The `editor` block records how the maps were made, so the editor can re-open the composition. The site never reads it.
 
 The site loads compositions by URL, and the director's `nextComposition()` cycles through an ordered list of them.
 
