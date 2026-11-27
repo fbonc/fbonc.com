@@ -1,9 +1,8 @@
 // Membership ops: spawning dormant particles and moving members between slots.
 // Selection happens on the GPU from live state; the CPU only knows counts.
 
-import commonWgsl from './common.wgsl?raw';
-import membershipWgsl from './membership.wgsl?raw';
 import type { Pool } from './pool';
+import { membershipSource } from './shaders';
 
 export type Origin =
   | { kind: 'rect'; x: number; y: number; w: number; h: number }
@@ -36,7 +35,7 @@ export class Membership {
         storage(1), storage(2), storage(3), storage(4), storage(5),
       ],
     });
-    const module = device.createShaderModule({ label: 'membership', code: commonWgsl + membershipWgsl });
+    const module = device.createShaderModule({ label: 'membership', code: membershipSource });
     const layout = device.createPipelineLayout({ bindGroupLayouts: [this.layout] });
     const make = (entryPoint: string) =>
       device.createComputePipeline({ label: `membership ${entryPoint}`, layout, compute: { module, entryPoint } });

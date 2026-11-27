@@ -1,5 +1,5 @@
 // Troupe slots: a CPU mirror of the slot table, uploaded in one write per frame when dirty.
-// Layout matches `Slot` in common.wgsl.
+// Layout matches `Slot` in shaders/common.wgsl.
 
 import { packParams, type Params } from '../core';
 import type { BehaviorEntry } from './behaviors';
