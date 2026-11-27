@@ -1,4 +1,6 @@
-export type Unsub = () => void;
+// Typed event emitter behind the engine's `on`.
+
+import type { Unsub } from '../../core';
 
 type Listener = (...args: never[]) => void;
 

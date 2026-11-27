@@ -1,13 +1,8 @@
-// Behavior parameter schemas and their packing into a troupe slot's 64 floats.
+// How this backend stores behavior params: a 64-float block per troupe, fields in declaration
+// order with vec2 on 8-byte and vec4/color on 16-byte alignment. Matches the generated loaders
+// in shaders/behaviors/codegen.tmpl.wgsl.
 
-export type ParamType = 'f32' | 'u32' | 'vec2' | 'vec4' | 'color' | { enum: string[] };
-export type ParamValue = number | number[] | string;
-
-/** A bare type, or a type with the value used when a caller omits the param. */
-export type ParamSpec = ParamType | { type: ParamType; default?: ParamValue };
-
-export type ParamSchema = Record<string, ParamSpec>;
-export type Params = Record<string, ParamValue>;
+import type { ParamSchema, ParamType, ParamValue, Params } from '../../core';
 
 export const PARAM_FLOATS = 64;
 
@@ -39,7 +34,7 @@ export function layoutParams(schema: ParamSchema): ParamField[] {
   }
 
   if (offset > PARAM_FLOATS) {
-    throw new RangeError(`params need ${offset} floats; a troupe slot holds ${PARAM_FLOATS}`);
+    throw new RangeError(`params need ${offset} floats; a troupe's parameter block holds ${PARAM_FLOATS}`);
   }
 
   return fields;

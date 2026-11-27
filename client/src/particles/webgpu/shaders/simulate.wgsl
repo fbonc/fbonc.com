@@ -18,15 +18,15 @@ struct Frame {
 @group(0) @binding(1) var<storage, read_write> motion: array<Motion>;
 @group(0) @binding(2) var<storage, read_write> look: array<Look>;
 @group(0) @binding(3) var<storage, read_write> ctrl: array<Ctrl>;
-@group(0) @binding(4) var<storage, read> slots: array<Slot, 64>;
+@group(0) @binding(4) var<storage, read> troupes: array<Troupe, 64>;
 
 // Parameter block access for generated loaders.
-fn prm(s: u32, i: u32) -> f32 {
-  return slots[s].params[i >> 2u][i & 3u];
+fn prm(t: u32, i: u32) -> f32 {
+  return troupes[t].params[i >> 2u][i & 3u];
 }
 
-fn prm4(s: u32, i: u32) -> vec4f {
-  return slots[s].params[i >> 2u];
+fn prm4(t: u32, i: u32) -> vec4f {
+  return troupes[t].params[i >> 2u];
 }
 
 // ---- appearance: color relaxes in OKLab, stored as sRGB unorm
@@ -91,14 +91,14 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
 
-  let s = slot_of(c);
-  let slot = slots[s];
+  let t = troupe_of(c);
+  let troupe = troupes[t];
 
-  // Adopt the slot's behavior lazily: a setBehavior after this particle's last switch.
+  // Adopt the troupe's behavior lazily: a setBehavior after this particle's last switch.
   var beh = c.beh & 0xffffu;
-  if (beh != slot.behavior || slot.switchTime > c.switchTime) {
-    beh = slot.behavior;
-    c.switchTime = max(c.switchTime, slot.switchTime);
+  if (beh != troupe.behavior || troupe.switchTime > c.switchTime) {
+    beh = troupe.behavior;
+    c.switchTime = max(c.switchTime, troupe.switchTime);
     flags |= F_KICK;
   }
 
@@ -122,18 +122,18 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
   // Substeps.
   for (var step = 0u; step < F.steps; step++) {
-    let t = F.time + f32(step) * F.dt;
-    ctx.time = t;
-    ctx.sinceSwitch = max(t - c.switchTime, 0.0);
+    let now = F.time + f32(step) * F.dt;
+    ctx.time = now;
+    ctx.sinceSwitch = max(now - c.switchTime, 0.0);
     ctx.firstStep = (flags & F_KICK) != 0u;
     ctx.seed = hash(i ^ hash(F.seed + step));
 
-    let o = dispatch(beh, p, ctx, s);
+    let o = dispatch(beh, p, ctx, t);
 
     // Ease from the last applied acceleration during the switch window.
     var a = o.accel;
-    if (slot.blendTau > 0.0 && ctx.sinceSwitch < 3.0 * slot.blendTau) {
-      a = mix(m.acc, o.accel, 1.0 - exp(-F.dt / slot.blendTau));
+    if (troupe.blendTau > 0.0 && ctx.sinceSwitch < 3.0 * troupe.blendTau) {
+      a = mix(m.acc, o.accel, 1.0 - exp(-F.dt / troupe.blendTau));
     }
 
     // A kick is added outside the blend, so it lands whole.
@@ -156,7 +156,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
 
   // Appearance relaxes once per frame.
-  let retiring = s == SLOT_RETIRE;
+  let retiring = t == TROUPE_RETIRE;
   if (retiring) {
     colorT.a = 0.0;
   }
@@ -186,6 +186,6 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   look[i] = Look(pack4x8unorm(color), pack4x8unorm(colorT), pack2x16float(vec2f(size, sizeT)));
 
   c.beh = (c.beh & 0xffff0000u) | beh;
-  c.slotFlags = pack_slot_flags(s, flags);
+  c.troupeFlags = pack_troupe_flags(t, flags);
   ctrl[i] = c;
 }

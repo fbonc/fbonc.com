@@ -1,16 +1,17 @@
-// Membership ops: spawning dormant particles and moving members between slots.
+// Membership pass: spawns dormant particles into a troupe, and moves members between troupes
+// (including to TROUPE_RETIRE, which fades them out to dormant).
 //
-// Selection happens on the GPU from live state; the CPU only knows counts.
+// Which particles is decided on the GPU from live state; the CPU only knows counts.
 
-import type { Pool } from './pool';
-import { membershipSource } from './shaders';
+import { membershipSource } from '../shaders';
+import type { Particles } from '../state/particles';
 
 export type Origin =
   | { kind: 'rect'; x: number; y: number; w: number; h: number }
   | { kind: 'disc'; cx: number; cy: number; r: number };
 
 export type MemberOp =
-  | { kind: 'spawn'; slot: number; n: number; origin: Origin; behavior: number }
+  | { kind: 'spawn'; troupe: number; n: number; origin: Origin; behavior: number }
   | { kind: 'transfer'; from: number; to: number; n: number; behavior: number };
 
 /** One op per uniform entry, at minUniformBufferOffsetAlignment. */
@@ -30,7 +31,7 @@ type Pipelines = {
   apply: GPUComputePipeline;
 };
 
-export class Membership {
+export class MembershipPass {
   private pipelines: Pipelines;
   private layout: GPUBindGroupLayout;
   private bindGroup?: GPUBindGroup;
@@ -41,7 +42,7 @@ export class Membership {
   private blocks: GPUBuffer;
   private prefix?: GPUBuffer;
 
-  constructor(private device: GPUDevice, private pool: Pool) {
+  constructor(private device: GPUDevice, private particles: Particles) {
     const storage = (binding: number): GPUBindGroupLayoutEntry => ({
       binding,
       visibility: GPUShaderStage.COMPUTE,
@@ -84,12 +85,12 @@ export class Membership {
   }
 
   encode(encoder: GPUCommandEncoder, ops: readonly MemberOp[], time: number, seed: number): void {
-    if (!ops.length || this.pool.highWater === 0) return;
+    if (!ops.length || this.particles.highWater === 0) return;
 
     this.writeOps(ops, time, seed);
 
     const bindGroup = this.bind();
-    const blocks = Math.ceil(this.pool.highWater / 256);
+    const blocks = Math.ceil(this.particles.highWater / 256);
     const pass = encoder.beginComputePass({ label: 'membership' });
 
     // Each op: ordered scan of its selection, then apply by rank.
@@ -130,10 +131,10 @@ export class Membership {
       const spawn = op.kind === 'spawn';
 
       u32[w + 0] = spawn ? MODE_SPAWN : MODE_TRANSFER;
-      u32[w + 1] = spawn ? 0 : op.from;                 // slotA
-      u32[w + 2] = spawn ? op.slot : op.to;             // slotB
+      u32[w + 1] = spawn ? 0 : op.from;                 // fromTroupe
+      u32[w + 2] = spawn ? op.troupe : op.to;           // toTroupe
       u32[w + 3] = op.n;
-      u32[w + 5] = this.pool.highWater;
+      u32[w + 5] = this.particles.highWater;
       u32[w + 6] = (seed + k * 0x9e3779b9) >>> 0;
       f32[w + 7] = time;
       u32[w + 8] = op.behavior;
@@ -156,15 +157,15 @@ export class Membership {
   }
 
   private bind(): GPUBindGroup {
-    if (this.bindGroup && this.boundVersion === this.pool.version) {
+    if (this.bindGroup && this.boundVersion === this.particles.version) {
       return this.bindGroup;
     }
 
-    // The prefix buffer tracks pool capacity.
+    // The prefix buffer tracks particle capacity.
     this.prefix?.destroy();
     this.prefix = this.device.createBuffer({
       label: 'membership prefix',
-      size: this.pool.capacity * 4,
+      size: this.particles.capacity * 4,
       usage: GPUBufferUsage.STORAGE,
     });
 
@@ -173,14 +174,14 @@ export class Membership {
       layout: this.layout,
       entries: [
         { binding: 0, resource: { buffer: this.uniforms, size: OP_SIZE } },
-        { binding: 1, resource: { buffer: this.pool.motion } },
-        { binding: 2, resource: { buffer: this.pool.look } },
-        { binding: 3, resource: { buffer: this.pool.ctrl } },
+        { binding: 1, resource: { buffer: this.particles.motion } },
+        { binding: 2, resource: { buffer: this.particles.look } },
+        { binding: 3, resource: { buffer: this.particles.ctrl } },
         { binding: 4, resource: { buffer: this.prefix } },
         { binding: 5, resource: { buffer: this.blocks } },
       ],
     });
-    this.boundVersion = this.pool.version;
+    this.boundVersion = this.particles.version;
 
     return this.bindGroup;
   }

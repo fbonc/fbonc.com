@@ -1,22 +1,27 @@
-// The simulate pass: an uber-shader built from every registered behavior.
+// Simulate pass: moves every live particle by its troupe's behavior.
 //
-// Rebuilding is async. The previous pipeline keeps running until the new one is ready.
+// The shader is an uber-shader built from every registered behavior. Rebuilding is async;
+// the previous pipeline keeps running until the new one is ready.
 
-import { BehaviorRegistry, generateBehaviors, type BehaviorEntry } from './behaviors';
-import type { Pool } from './pool';
-import { simulateSource } from './shaders';
-import type { Slots } from './slots';
+import { BehaviorRegistry, generateBehaviors, type BehaviorEntry } from '../behaviors';
+import { simulateSource } from '../shaders';
+import type { Particles } from '../state/particles';
+import type { Troupes } from '../state/troupes';
 
-export const STEP = 1 / 120;
-
-export type SimulateFrame = { time: number; steps: number; seed: number };
+export type SimulateFrame = {
+  /** Sim seconds at this frame's first substep. */
+  time: number;
+  dt: number;
+  steps: number;
+  seed: number;
+};
 
 const APPEAR_TAU = 0.15;
 const RETIRE_TAU = 0.12;
 
 type CompileResult = { module: GPUShaderModule; errors?: never } | { module?: never; errors: string[] };
 
-export class Simulate {
+export class SimulatePass {
   private pipeline?: GPUComputePipeline;
   private bindLayout: GPUBindGroupLayout;
   private pipelineLayout: GPUPipelineLayout;
@@ -29,8 +34,8 @@ export class Simulate {
 
   constructor(
     private device: GPUDevice,
-    private pool: Pool,
-    private slots: Slots,
+    private particles: Particles,
+    private troupes: Troupes,
     private registry: BehaviorRegistry,
     private onBehaviorError: (id: string, message: string) => void,
   ) {
@@ -47,7 +52,7 @@ export class Simulate {
         storage(1, 'storage'),            // motion
         storage(2, 'storage'),            // look
         storage(3, 'storage'),            // ctrl
-        storage(4, 'read-only-storage'),  // slots
+        storage(4, 'read-only-storage'),  // troupes
       ],
     });
     this.pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [this.bindLayout] });
@@ -95,15 +100,15 @@ export class Simulate {
   }
 
   encode(encoder: GPUCommandEncoder, frame: SimulateFrame): void {
-    if (!this.pipeline || frame.steps === 0 || this.pool.highWater === 0) return;
+    if (!this.pipeline || frame.steps === 0 || this.particles.highWater === 0) return;
 
     // Matches `Frame` in shaders/simulate.wgsl.
     const f32 = new Float32Array(this.frameData);
     const u32 = new Uint32Array(this.frameData);
     f32[0] = frame.time;
-    f32[1] = STEP;
+    f32[1] = frame.dt;
     u32[2] = frame.steps;
-    u32[3] = this.pool.highWater;
+    u32[3] = this.particles.highWater;
     u32[4] = frame.seed;
     f32[5] = APPEAR_TAU;
     f32[6] = RETIRE_TAU;
@@ -112,7 +117,7 @@ export class Simulate {
     const pass = encoder.beginComputePass({ label: 'simulate' });
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(0, this.bind());
-    pass.dispatchWorkgroups(Math.ceil(this.pool.highWater / 256));
+    pass.dispatchWorkgroups(Math.ceil(this.particles.highWater / 256));
     pass.end();
   }
 
@@ -147,7 +152,7 @@ export class Simulate {
   }
 
   private bind(): GPUBindGroup {
-    if (this.bindGroup && this.boundVersion === this.pool.version) {
+    if (this.bindGroup && this.boundVersion === this.particles.version) {
       return this.bindGroup;
     }
 
@@ -156,13 +161,13 @@ export class Simulate {
       layout: this.bindLayout,
       entries: [
         { binding: 0, resource: { buffer: this.frameBuf } },
-        { binding: 1, resource: { buffer: this.pool.motion } },
-        { binding: 2, resource: { buffer: this.pool.look } },
-        { binding: 3, resource: { buffer: this.pool.ctrl } },
-        { binding: 4, resource: { buffer: this.slots.buffer } },
+        { binding: 1, resource: { buffer: this.particles.motion } },
+        { binding: 2, resource: { buffer: this.particles.look } },
+        { binding: 3, resource: { buffer: this.particles.ctrl } },
+        { binding: 4, resource: { buffer: this.troupes.buffer } },
       ],
     });
-    this.boundVersion = this.pool.version;
+    this.boundVersion = this.particles.version;
 
     return this.bindGroup;
   }

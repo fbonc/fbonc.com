@@ -1,5 +1,5 @@
 // Shared prelude: particle storage layout (52 B per particle across three buffers),
-// troupe slots, flags and hashing. Prepended to every shader.
+// the troupe table, flags and hashing. Prepended to every shader.
 
 // ---- particle buffers
 
@@ -21,14 +21,14 @@ struct Look {
 struct Ctrl {
   beh: u32,            // behavior id (lo 16), spare (hi 16)
   switchTime: f32,     // sim seconds of this particle's last behavior switch
-  slotFlags: u32,      // troupe slot (lo 16), flags (hi 16)
+  troupeFlags: u32,    // troupe (lo 16), flags (hi 16)
   tgt: u32,            // target index, or NO_TARGET
 }
 
-// ---- troupe slots
+// ---- troupe table
 
-// 320 B: a 16-word header plus the 64-float parameter block.
-struct Slot {
+// One entry per troupe, 320 B: a 16-word header plus the 64-float parameter block.
+struct Troupe {
   behavior: u32,
   switchTime: f32,
   blendTau: f32,       // seconds; 0 = no blending
@@ -41,8 +41,8 @@ struct Slot {
   params: array<vec4f, 16>,
 }
 
-const SLOT_AMBIENT: u32 = 0u;
-const SLOT_RETIRE: u32 = 63u;  // fading to dormant
+const TROUPE_AMBIENT: u32 = 0u;
+const TROUPE_RETIRE: u32 = 63u;  // fading to dormant
 
 // ---- flags
 
@@ -53,16 +53,16 @@ const F_SNAP: u32 = 8u;        // just spawned: take target rgb and size outrigh
 
 const NO_TARGET: u32 = 0xffffffffu;
 
-fn slot_of(c: Ctrl) -> u32 {
-  return c.slotFlags & 0xffffu;
+fn troupe_of(c: Ctrl) -> u32 {
+  return c.troupeFlags & 0xffffu;
 }
 
 fn flags_of(c: Ctrl) -> u32 {
-  return c.slotFlags >> 16u;
+  return c.troupeFlags >> 16u;
 }
 
-fn pack_slot_flags(slot: u32, flags: u32) -> u32 {
-  return (slot & 0xffffu) | (flags << 16u);
+fn pack_troupe_flags(troupe: u32, flags: u32) -> u32 {
+  return (troupe & 0xffffu) | (flags << 16u);
 }
 
 // ---- hashing
