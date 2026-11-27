@@ -1,0 +1,616 @@
+# WebGPU Particle Engine — High-Level Design
+
+Nov 25, 2026 · @Felipe Bonchristiano
+
+## Overview
+
+One pool that grows on demand up to 250k particles. A backend-agnostic director drives it through a narrow engine contract. WebGPU is the only backend that ships.
+
+**Goals**
+
+- Many effects run at once on one pool: explosions, formations on DOM text, live Voronoi stipples. Any particle can do anything.
+- Transitions look continuous. Velocity carries across behavior changes, and particles do not overshoot by default.
+- Event-driven, forward-only time. No rewind or scrubbing.
+- A standalone TypeScript engine. It reads the DOM where needed and depends on no framework.
+
+**Non-goals**
+
+- A WebGL backend. The contract stays implementable without compute shaders, as a check on the boundary, not as a deliverable.
+- Continuous pointer input (hover fields, dragging). Discrete events such as clicks are in scope.
+- Particles as body text. Text formations hand off to the real DOM text.
+
+**Decided constraints**
+
+- 2D only. Pool capped at 250k; each stipple holds tens of thousands of particles.
+- Each particle is in one of three states: dormant (not simulated or drawn), ambient (drifting visibly, unowned; none by default) or owned by a troupe. Spawning activates dormant particles at an origin; claiming takes ambient ones.
+- The curve key used for matching is pluggable: Hilbert by default, Morton available, or ranking by an attribute.
+- Stippling is live weighted Lloyd relaxation, never baked.
+- Rendering uses alpha blending and SDF circles on instanced quads.
+
+## Architecture
+
+Everything above the engine contract is backend-agnostic, and everything below it is WebGPU. The director works only with opaque handles, commands and events. It never sees a buffer or a particle index.
+
+&#91;embedded content: architecture · 6 parts, 1 boundary\]
+
+Compositions reach the director as data, and the DOM adapter is the director's only route to the page. A WebGL engine could slot in beside the WebGPU one without changing anything above the contract.
+
+## Coordinate spaces
+
+Particles live in viewport CSS pixels. Each figure declares one of two spaces, and the GPU converts it to viewport space when it reads the targets.
+
+| Space | Used by | Converted with | Resize | Scroll |
+| --- | --- | --- | --- | --- |
+| Viewport (normalized + fit mode) | Stipple compositions | Fit transform uniform for each figure | Recompute the uniform; no resample | Ignored: the stipple stays fixed on screen |
+| Document (CSS px) | DOM text targets | Scroll offset uniform | Resample and rematch if layout changed | Uniform update only; no re-upload |
+
+- Device pixel ratio is applied only in the render pass.
+- A composition's fit mode is `contain` (default) or `cover`. Changing aspect ratio never distorts a stipple: the density map is transformed and relaxation redistributes the particles.
+- **Known artifact:** the page scrolls on the compositor thread, while the canvas updates on requestAnimationFrame. Particles bound to document-space targets can trail the DOM by about a frame during fast scrolls. That only shows during a handoff, so the director delays a handoff while the page is scrolling fast.
+
+## Engine contract
+
+The director never touches particles. It works with three nouns, all opaque handles:
+
+- **Troupe:** a claim on part of the pool, e.g. "the gallery's particles".
+- **Figure:** a place particles can go: a density map plus channel maps.
+- **Behavior:** a way particles move.
+
+Every method creates one of these, tells a troupe what to do with them, or moves time and information across the boundary. Because no buffer, index or GPU type crosses this line, the backend can be swapped.
+
+```ts
+interface ParticleEngine {
+  // lifecycle, time, view
+  init(canvas: HTMLCanvasElement, opts: { initialCapacity: number; maxParticles: number }): Promise<void>;  // rejects without WebGPU
+  dispose(): void;
+  frame(nowMs: number): void;
+  setView(v: { size: Vec2; dpr: number; scroll: Vec2 }): void;
+
+  // nouns and pool policy
+  createFigure(src: FigureSource): Promise<FigureH>;
+  updateFigure(f: FigureH, patch: FigurePatch): void;  // filters, bindings, tone, transform + drift
+  registerBehavior(def: BehaviorDef): BehaviorH;
+  registerFilter(def: FilterDef): void;                // custom figure filter pass
+  createTroupe(name?: string): TroupeH;
+  destroyTroupe(t: TroupeH): void;
+  setAmbient(count: number): void;                     // default 0; spawn or retire to reach count
+
+  // a troupe: who is in it, where it is headed, how it moves
+  recruit(t: TroupeH, n: number, from: Source[]): void;                     // membership
+  release(t: TroupeH, n?: number, to?: 'ambient' | 'dormant'): void;        // membership
+  assign(t: TroupeH, fig: FigureH, opts?: AssignOptions): void;             // targets
+  setBehavior(t: TroupeH, b: BehaviorH, p: Params, blendMs?: number): void; // motion
+
+  // information flowing up
+  on(e: 'arrived', cb: (t: TroupeH, frac: number) => void): Unsub;
+  on(e: 'converged' | 'timeout', cb: (t: TroupeH) => void): Unsub;
+  on(e: 'deviceLost' | 'deviceRestored', cb: () => void): Unsub;
+  on(e: 'behaviorError', cb: (id: string, message: string) => void): Unsub;
+}
+
+type Source = 'ambient' | { spawn: SpawnOrigin };  // tried in order; any remainder still spawns
+
+type SpawnOrigin =
+  | { at: 'disc'; center: Vec2; radius: number }  // appear at rest, uniformly in the disc
+  | { at: 'figure'; figure: FigureH };            // appear in place at figure samples
+
+type AssignOptions = {
+  match?: 'hilbert' | 'morton' | { attr: string }; // default 'hilbert'
+  arrival?: { frac: number; eps: number; timeoutMs: number };
+};
+
+type BehaviorDef = {
+  id: string;
+  params: ParamSchema;                       // see Figure and parameter types
+  impls: { webgpu: { wgsl: string; entry: string } };
+  // entry follows the Behavior ABI
+};
+```
+
+**Why each method exists**
+
+| Method | What it does | Why it can't be folded into something else |
+| --- | --- | --- |
+| `init` / `dispose` | Get the GPU device (async, so it returns a promise; rejects without WebGPU); allocate the initial capacity | maxParticles is the hard cap that track budgets are checked against. Below it, capacity grows on demand |
+| `frame` | Read back events, encode one frame, submit | The host owns the clock, so the director tick and the engine frame run in one requestAnimationFrame callback, in a fixed order. Tests can step time by hand |
+| `setView` | Viewport size, device pixel ratio, scroll | The engine never reads the DOM. The adapter pushes these in, and scroll keeps document-space targets aligned |
+| `createFigure` | Upload density and channel maps from an image or glyph mask; run the filter chain | Figures are the only kind of target. Stipples and text both go through it |
+| `updateFigure` | Change filters, bindings, tone or transform (including drift rate) on a live figure | Editor sliders and the slow outward drift. Re-creating the figure would re-upload its textures and reset relaxation |
+| `registerBehavior` | Add a WGSL behavior; return a handle | Behaviors are an open set. The handle keeps WGSL out of the director |
+| registerFilter | Add a WGSL filter pass that figures can use in their filter chain | Filters are an open set, like behaviors; the editor lists whatever is registered |
+| `createTroupe` / `destroyTroupe` | Claim or free a troupe slot | The director's only unit of ownership. It refers to "the gallery" instead of particle indices, which is what makes the backend swappable |
+| `setAmbient` | Set how many unowned particles drift visibly | Ambient is the one population no troupe owns |
+| `recruit` | Add n members from ambient or spawn origins, tried in order | Membership. A burst from a click needs particles and no figure |
+| `release` | Give up n members (default all) to ambient, or fade them to dormant | Membership. Shrinks a troupe or ends a handoff; the troupe stays reusable |
+| `assign` | Give every member one target sampled from a figure, matched by curve order | Targets. The one expensive operation; it changes neither membership nor motion |
+| `setBehavior` | Change how the troupe moves | Motion. `explode` and `drift` ignore targets; `arrive` and `relax` use them |
+| `on` | Subscribe to `arrived` / `converged` / `timeout` / device events | The only route for information back to the director, which keeps it GPU-blind |
+
+**Cut from the earlier draft**
+
+- `createPointSet`: nothing used it once text became glyph figures. Add it back if explicit point targets (e.g. a sampled SVG path) are ever needed.
+- `setFieldTransform`: folded into `updateFigure`.
+- The count argument on `release`: restored once membership became its own concern.
+
+**Also cut:** `impulse`. A kick is now a behavior (`explode`) that applies its Δv on its first substep, so kicks are as open-ended as any other behavior, and the contract loses a method and a closed enum.
+
+**Added for spawning:** `setAmbient(count)` sets how many unowned particles drift visibly; the rest are dormant. `recruit`'s source list and `release`'s `to` argument choose between ambient, spawn origins and dormant.
+
+**Timing of events.** `arrived` fires once per assignment, when the arrived fraction crosses `arrival.frac`; `timeout` fires when it doesn't cross in time. `converged` fires when `relax`'s 95th-percentile distance to the centroids falls below its threshold. All events arrive 1–3 frames late, through the readback ring.
+
+**Three independent concerns.** Membership (`recruit`, `release`), targets (`assign`) and motion (`setBehavior`) never imply each other. A click burst is `recruit` from a disc spawn plus `setBehavior(explode)`, with no figure at all. Exploding a held stipple is `setBehavior(explode)` alone. Commands from one director tick are applied together, in order, before that frame's simulate pass, so `recruit` + `assign` + `setBehavior` in one tick act as a single step with no in-between frame.
+
+## Figure and parameter types
+
+A figure comes from one of two sources: an image placed in viewport space, or a glyph mask the DOM adapter produced in document space. Both end as a density map plus channel maps.
+
+```ts
+type FigureSource = ImageFigure | MaskFigure;
+
+type ImageFigure = {
+  kind: 'image';
+  image: ImageBitmap | string;           // bitmap, or URL the engine fetches
+  space: 'viewport';
+  transform: { x: number; y: number; scale: number; rotation: number; fit: 'contain' | 'cover' };
+  filters: Filter[];                     // run in order; their output becomes density
+  tone?: 'linear' | 'square' | number;   // exponent on density; default 'square' (ρ²)
+  bindings: Binding[];
+  grid?: number;                         // relax grid override; engine picks by default
+};
+
+type MaskFigure = {
+  kind: 'mask';
+  mask: ImageBitmap;                     // alpha = glyph coverage = density
+  space: 'document';
+  rect: { x: number; y: number; w: number; h: number };  // document CSS px
+  color: [number, number, number, number];             // computed CSS color
+  bindings?: Binding[];
+};
+
+type Filter =
+  | { type: 'saturation'; amount: number }
+  | { type: 'invert' }
+  | { type: 'levels'; black: number; white: number; gamma: number }
+  | { type: 'contrast'; amount: number }
+  | { type: 'blur'; radius: number }
+  | { type: 'edge'; amount: number }
+  | { type: string; [param: string]: unknown };  // registered with registerFilter
+
+type Binding = {
+  from: 'density' | 'source.rgb' | 'source.a' | 'source.luma' | 'filtered.luma';
+  to: 'size' | 'color' | 'alpha';
+  curve?: [number, number][];            // piecewise-linear; identity by default
+};
+
+type FigurePatch = Partial<Pick<ImageFigure, 'transform' | 'filters' | 'tone' | 'bindings' | 'grid'>> & {
+  drift?: { scaleRatePerSec: number };   // slow outward scale about the density-weighted center
+};
+
+type ParamSchema = Record<string, 'f32' | 'u32' | 'vec2' | 'vec4' | 'color' | { enum: string[] }>;
+type Params = Record<string, number | number[] | string>;  // enum values by name
+```
+
+- **`source.*` vs `filtered.*`.** `source` channels read the original image, so filters that shape density (invert, desaturate) don't change the colors particles take. `filtered.luma` reads the end of the chain.
+- **Density.** For images: the filtered luminance, then the tone curve. For masks: alpha.
+- **Parameter packing.** Params pack into the troupe slot's 64 floats in declaration order, with vec2 on 8-byte and vec4/color on 16-byte alignment. An `enum` is a u32 index into its list. `registerBehavior` rejects a schema that doesn't fit.
+- **Compositions.** A composition JSON is an `ImageFigure` plus two director-level fields: `count` (the troupe size to use) and `hold` (the drift rate while held).
+- **Custom filters.** `registerFilter({ type, params: ParamSchema, wgsl })` adds a fragment pass that reads the previous pass's texture and writes the next. The editor lists registered filters by type.
+
+## GPU state
+
+Each particle takes 52 bytes, split across three buffers so each pass binds only what it reads: about 13 MB at 250k.
+
+| Buffer | Field | Type | Bytes |
+| --- | --- | --- | --- |
+| Motion | position, velocity | vec2f ×2 | 16 |
+| Motion | last applied acceleration | vec2f | 8 |
+| Appearance | current color, target color | unorm8x4 ×2 | 8 |
+| Appearance | current size, target size | f16 ×2 | 4 |
+| Control | behavior, spare | u16 ×2 | 4 |
+| Control | switch time | f32 | 4 |
+| Control | troupe slot, flags (alive, arrived) | u16 ×2 | 4 |
+| Control | target index | u32 | 4 |
+
+**Shared tables**
+
+- **Troupe slots** (max 64; slot 0 = ambient). Each slot holds a parameter block of 64 floats, its target range in the target arena, an optional figure binding, and its counters: arrived, total, and a 32-bin log histogram of distance to target or centroid. The 95th percentile is read off the histogram on the CPU.
+- **Target arena.** One growable buffer of targets, each a vec2 plus channel values. Each sampled figure occupies a range of it. Ranges are freed when no troupe references them.
+- **Figures.** For each figure: a density texture and channel textures. For each relaxing troupe: a jump-flooding site texture and centroid accumulators, three i32 per particle (Σx, Σy, Σw) in fixed point.
+
+**Capacity.** Buffers start at `initialCapacity` and double on demand, up to `maxParticles`. Growing allocates bigger buffers, copies the old contents on the GPU and rebuilds bind groups: a cost of one frame, rare by design. A free list hands out the lowest free index first, so live particles cluster at low indices. Simulate and render run only up to the high-water mark, through indirect arguments, so dormant capacity costs memory but no time.
+
+**Particle states.** Dormant: alive flag clear, skipped. Ambient: owned by slot 0, running `drift`. Owned: in a troupe. `setAmbient(count)` decides how many particles drift visibly. The default is 0: unowned particles are dormant.
+
+## Motion model
+
+Every behavior returns an acceleration, and only the integrator writes position. That single rule keeps position and velocity continuous across any behavior switch.
+
+**Behavior output.** An acceleration, plus an optional target color and target size. A behavior may write appearance targets every frame, which covers colors and sizes that keep changing. Behaviors also take appearance in their params where it fits (e.g. explode's color and size); for a troupe with no figure, that is the only source of color and size.
+
+**Switch blending.** Each particle stores its last applied acceleration. For `blendMs` after its own switch time, the applied acceleration eases from that stored value toward the new behavior's output: `a = mix(a_last, a_new, 1 − e^(−dt/τ))`, with τ derived from `blendMs`. Only the current behavior is evaluated. This also covers particles that change behavior by changing troupe (`recruit`, `release`), where there is no single previous behavior to re-run. A first-step kick (`explode`) is added outside the filter, so it lands whole.
+
+**Integration.** Semi-implicit Euler at a fixed 1/120 s step, using an accumulator capped at 4 substeps per frame. Steps that don't run are dropped, never stretched, so a dropped frame cannot inject energy or overshoot.
+
+**Arrive with a braking envelope.** Split velocity into a radial part toward the target and a tangential part. The tangential part decays, so particles curve in. The radial speed is limited to the fastest speed that can still stop within the remaining distance d:
+
+```latex
+v_{r,\max} = \sqrt{2\, a_{\text{brake}}\, d}
+```
+
+The overshoot parameter o ∈ \[0, 1\] caps the braking force for particles arriving too fast. At o = 0 braking is uncapped: particles never overshoot, but fast arrivals show a brief hard stop. At o = 1 braking is capped at a\_brake: fast arrivals overshoot once and settle. Formations that settle (text, stipples) use 0; about 0.3 suits a shape that should land with visible weight, such as a logo.
+
+**Arrival flag.** Set when the particle is within eps of its target and slower than v\_min. The particle stays under `arrive` afterwards; there is no snap, so nothing pops.
+
+**Appearance.** Color and size relax toward their targets: `x += (x_t − x) · (1 − e^(−dt/τ))`. Color is interpolated in OKLab and stored as sRGB unorm. Coupling to arrival is an opt-in parameter of arrive that scales τ with distance to the target.
+
+**Built-in behaviors**
+
+| Behavior | Acceleration | Typical use |
+| --- | --- | --- |
+| `arrive` | Braking envelope toward the target | Formations, text |
+| `drag` | −k·v | Bringing particles to rest without a target |
+| `explode` | On its first step, returns a kick (radial, directional or random Δv); then −k·v. Color and size come from its params | Explosions; a one-frame explode before relax gives knock-back on a held stipple |
+| `attract` | Toward a point with falloff, plus drag | Implosion |
+| `drift` | Curl noise field plus drag, low alpha target | Ambient |
+| `relax` | Soft `arrive` toward the particle's live Voronoi centroid, plus short-range separation for particles that lost their cell | Held stipples |
+
+## Behavior ABI
+
+A behavior is one pure WGSL function. The engine generates everything around it: loading the particle, unpacking params, the dispatch switch, easing and integration. Built-in behaviors are written against the same ABI.
+
+```wgsl
+// Provided by the engine to every behavior.
+struct Particle {
+  pos: vec2f,          // viewport CSS px
+  vel: vec2f,          // px/s
+  color: vec4f,        // current appearance
+  size: f32,
+  target: vec2f,       // assigned target, viewport px; valid if ctx.hasTarget
+  centroid: vec2f,     // live Voronoi centroid; valid if ctx.hasCentroid
+  index: u32,
+}
+
+struct Ctx {
+  dt: f32,             // fixed step, 1/120 s
+  time: f32,           // seconds since init
+  sinceSwitch: f32,    // seconds since this particle's behavior switch
+  firstStep: bool,
+  hasTarget: bool,
+  hasCentroid: bool,
+  hasFigure: bool,
+  troupeCenter: vec2f, // members' mean position, previous frame
+  seed: u32,           // per particle and step; pass to rand()
+}
+
+struct Out {
+  accel: vec2f,        // eased during the switch window
+  kick: vec2f,         // added to velocity once, never eased
+  colorTarget: vec4f,
+  sizeTarget: f32,
+  writes: u32,         // WRITE_COLOR | WRITE_SIZE
+}
+
+// Example: registerBehavior({ id: 'orbit',
+//   params: { center: 'vec2', speed: 'f32', pull: 'f32' },
+//   impls: { webgpu: { wgsl, entry: 'orbit' } } })
+fn orbit(p: Particle, ctx: Ctx, P: OrbitParams) -> Out {
+  var o = out_default();
+  let r = p.pos - P.center;
+  let t = vec2f(-r.y, r.x) / max(length(r), 1e-3);
+  o.accel = t * P.speed - r * P.pull - p.vel * 0.8;
+  return o;
+}
+```
+
+- **Pure.** A behavior declares no bindings, touches no storage and uses no atomics. It may call the engine library: `rand(seed)`, `curl_noise(pos, time)`, `sample_figure(channel, pos)` (valid if `ctx.hasFigure`), and the built-ins' own functions (`arrive_accel`, `drag_accel`, …), so a custom behavior can compose built-ins.
+- **Params.** The engine generates the params struct from the schema (`orbit` → `OrbitParams`) and the loader that reads it from the troupe slot.
+- **Names.** The engine prefixes every top-level identifier in a behavior's WGSL with its id (`orbit__helper`), so two behaviors can both define `helper`. The entry point is named in `BehaviorDef`.
+- **Codegen.** The simulate shader is the library, every behavior, and a generated `switch` on behavior ID that loads params and calls the entry. Registering rebuilds it asynchronously; the previous pipeline keeps running until the new one is ready.
+- **Errors.** A compile error rejects only that behavior: `behaviorError(id, message)` fires, its handle stays valid, and troupes using it fall back to `drag` until a fixed version is registered under the same id.
+- **Kicks.** `explode` returns its Δv in `kick` when `ctx.firstStep` is true, then −k·v as `accel`, and writes color and size from its params.
+
+## Frame pipeline
+
+Each engine.frame call delivers events and flushes commands on the CPU, then encodes one command buffer with up to four compute stages and one render pass. Nothing ever waits on the GPU.
+
+Every other engine method only queues a command; `frame` is the only call that does GPU work. The host page owns the loop:
+
+```ts
+function loop(now: number) {
+  director.tick(now); // timers fire; event handlers issue commands (queued)
+  engine.frame(now);  // apply queued commands, simulate, render, start readback
+  if (running) requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+```
+
+Events read back during one `frame` are delivered at the start of a later frame, before that frame flushes commands, so the director's reaction applies in the same frame it is made. Pausing (hidden tab, canvas offscreen) means not calling the loop; tests call `director.tick` and `engine.frame` with hand-picked times.
+
+1. **Events, then commands.** Drain whichever readback buffers are ready and fire `arrived` / `converged` / `timeout` callbacks; director handlers may queue commands. Then flush every queued command and uniform in a single `writeBuffer`.
+2. **Assignment jobs** (only on frames with a pending `assign`). Generate keys, radix-sort, match, and write target indices; see Matching and allocation.
+3. **Figure passes** (for each relaxing troupe). Jump-flooding Voronoi, then centroid accumulation; see Live stippling. Every frame while converging, every 4th frame once converged. These passes read the previous frame's positions, which is fine at this rate of drift.
+4. **Simulate.** One dispatch up to the high-water mark, 256 threads per workgroup, with the substep loop inside the shader. Per particle: switch on behavior ID, blend during the switch window, integrate, relax appearance, test arrival, and `atomicAdd` into the slot's counters and histogram.
+5. **Readback.** Copy slot counters into the next of three staging buffers and call `mapAsync`. Results arrive 1–3 frames later and feed step 1.
+6. **Render.** `drawIndirect`: instanced quads using vertex pulling from the motion and appearance buffers. The vertex shader collapses dead or fully transparent particles to degenerate quads. The fragment shader draws an SDF circle with premultiplied alpha.
+
+**Uber-shader.** Registered behaviors are compiled into one simulate shader that switches on behavior ID. Registering a behavior rebuilds that pipeline asynchronously (`createComputePipelineAsync`), and the old pipeline runs until the new one is ready. If branch divergence ever shows up in profiles, sort particles by behavior and dispatch per range with `dispatchWorkgroupsIndirect`; the contract does not change.
+
+## Matching and allocation
+
+`assign` gives every current member of a troupe one target from a figure. It sorts the members and the targets along the same curve and pairs them by rank. It never changes membership or behavior. Everything runs on the GPU, from live positions, so retargeting mid-flight is the normal case.
+
+1. **Membership comes first, in its own calls.** `recruit(t, n, from)` fills n from its source list in order. Whatever the list can't supply spawns from dormant anyway: at the list's last spawn origin, else in place on the figure of an assign queued in the same tick, else in a disc at the troupe's centroid. A recruit comes up short only at maxParticles, which track budgets prevent.
+   - From ambient: if an `assign` for the same troupe is queued in the same tick, first take ambient particles inside that figure's bounds expanded by 25%; then take the rest evenly by rank along ambient's curve order. Claimed particles brighten from ambient alpha as they fly in.
+   - From a spawn origin: dormant particles activate at the origin (uniformly in a disc, or in place at figure samples) at rest, and fade in from alpha 0. A spawn origin says only where a new particle appears; any initial velocity comes from the behavior, e.g. explode's first-step kick.
+   - `release(t, n)` gives up n members evenly by rank, so the remainder stays spatially uniform.
+2. **Targets.** Importance-sample M points from the figure's density, where M is the troupe's current size: a prefix sum over rows, then over columns, then inverse-CDF lookup with stratified jitter. The samples already have about the right density, so relaxation only makes local corrections.
+3. **Keys.** Gather the troupe's members by stream-compacting particle indices on troupe slot. Quantize members and targets to 16 bits per axis over the bounding box of both together; they must share one quantization. The key is a 32-bit Hilbert index (default) or Morton index. An attribute key ranks by a channel value (e.g. luminance), so dark dots stay dark dots.
+4. **Sort.** LSD radix sort on (key, index) pairs, 4 bits per pass × 8 passes, run for both members and targets.
+5. **Match.** Member at rank i gets target at rank i. Write the target index, and copy the target's channel values into the particle's appearance targets so color and size change during the flight. Clear the arrived flag and arm the arrival counter. The behavior is untouched: `arrive` and `relax` read the new targets on the next substep.
+
+**Known weakness.** Rank matching from a scattered cloud, such as just after an explosion, can produce long paths that cross each other. Fix only if it shows: a few odd–even passes that swap matches between neighbors within a window of w ranks whenever the swap lowers total squared distance. Each pass is O(n) and parallel.
+
+## Live stippling
+
+Stipples are damped weighted Lloyd relaxation running live on the GPU. Each run lands in a different local optimum, but every run gives the same overall look for a given figure. One kernel serves compositions, glyph masks and the editor preview.
+
+**Figure.** A density map plus channel maps (color, size, anything else), produced by the figure's filter chain as GPU passes. It also carries its channel bindings and a transform into viewport space. Sources: a composition (image, transform, filters), or a glyph mask from the DOM adapter.
+
+**One relaxation run, for each relaxing troupe**
+
+1. **Seed.** Clear an R×R site grid in the figure's local frame. Each particle writes its index into its grid cell; on collision the lowest index wins (atomicMin), which keeps runs deterministic. A particle that lost its cell gets no centroid this run, keeps its previous relax target, and is pushed off its neighbour by relax's separation term.
+2. **Jump flooding.** log₂R passes (10 at 1024²) plus one extra pass for accuracy. Each grid cell then knows its nearest site.
+3. **Accumulate.** Every cell with ρ > 0 adds ρ·(x − site) and ρ to its site with integer atomics, in fixed point. Measuring offsets from the site keeps the sums inside i32.
+4. **Centroid.** centroid = site + Σρ(x − site) / Σρ becomes the particle's `relax` target. A cell with zero mass steers toward the nearest pixel that has mass, read from a distance field over the density's support that is built once per figure.
+5. **Bindings.** Sample the channel maps at the particle and write its appearance targets. Size from density is how dots get their weight. Color, and any later channel, use the same route.
+6. **Histogram.** Log each particle's distance to its centroid into the slot histogram, which drives `converged`.
+
+**Damping.** Particles never jump to their centroids. `relax` is a soft `arrive` toward them, so a particle's motion stays continuous even when its centroid moves a lot.
+
+**Grid resolution.** Choose R so each Voronoi cell covers at least \~16 grid pixels, capped at 1024² (2048² where the GPU allows). 30k particles on 1024² gives about 35 pixels per cell. A composition may pin R; otherwise the engine chooses it.
+
+**Relax outward.** While a stipple holds, `updateFigure` scales the figure slowly about its density-weighted center. The particles follow through relaxation, so the image is a valid stipple at every instant.
+
+**Tone curve.** In 2D, a converged weighted stipple puts dot density in proportion to √ρ. The density curve therefore defaults to ρ², so editor sliders change dot density linearly.
+
+**Determinism.** Integer atomics are order-independent, so a run depends only on where the particles started. All variation between runs comes from where particles were when the assignment began.
+
+## Director
+
+The director is a set of parallel tracks. Each track is a small state machine that drives one troupe, its share of the pool. Tracks never share states, so two independent effects with three states each stay two machines with three states, not one machine with nine.
+
+**States.** A state has entry actions and exit triggers.
+
+- **Actions:** engine commands (`recruit`, `release`, `assign`, `setBehavior`, `updateFigure`, `setAmbient`) and DOM adapter calls (sample, crossfade, set opacity).
+- **Triggers:** engine events (`arrived`, `converged`, `timeout`), DOM events forwarded by the adapter (visibility, click, route, custom), timers, and `director.send(event)` from the host page.
+
+**Transitions are phase lists.** Explode, implode or morph is a short sequence of substates, each with actions and an exit trigger. They are authored as data, so a new transition needs no engine changes.
+
+**Budgets.** Each track declares a particle budget. When definitions load, the director checks that the budgets sum to at most `maxParticles` minus the ambient count. That makes allocation predictable without the director ever seeing particle indices.
+
+**Text handoff (assign, then crossfade).**
+
+1. The adapter samples the element into a glyph figure. In one tick, the troupe recruits from ambient, is assigned to the figure and switches to `arrive`. On arrival it runs `relax` briefly so coverage is even.
+2. On `converged`, the adapter fades the DOM text in over 300 ms while particles fade their alpha target to 0.
+3. After the crossfade, `release` returns the particles to ambient.
+
+Dissolving spawns instead: recruit from a figure spawn origin on the glyph figure, so particles appear in place and fade in while the text fades out. Then switch to `explode`. No `assign` is needed, because an explosion has no targets.
+
+The full track syntax and three worked tracks (the stipple gallery, a click burst, a headline handoff) are in Track language below.
+
+## Track language
+
+A track is a plain object: states, transitions and actions are data, and a transition may be a JS handler when it needs event data. Each track owns exactly one troupe, created when the track loads.
+
+```ts
+type Track = {
+  name: string;
+  budget: number;                              // max members of its troupe
+  figures?: Record<string, FigureProvider>;    // built before the track starts
+  initial: string;
+  states: Record<string, State>;
+};
+
+type FigureProvider =
+  | { composition: string }                    // URL of a composition JSON
+  | { text: string }                           // name of a bound DOM element
+  | { list: FigureProvider[] };                // cycled with { list, advance }
+
+type FigureRef = string | { list: string; advance?: boolean };
+
+type State = {
+  enter?: Action[];
+  exit?: Action[];
+  on?: Partial<Record<Trigger, string | Handler>>;  // target state, or a handler
+};
+
+type Trigger =
+  | 'arrived' | 'converged' | 'timeout'                 // this track's troupe only
+  | `after:${number}`                                    // ms since entering the state
+  | `click:${string}` | `visible:${string}` | `hidden:${string}`
+  | `custom:${string}`;                                  // from director.send
+
+type Handler = (e: DirectorEvent) => string | { goto?: string; actions?: Action[] };
+
+type Action =
+  | { size: number; from?: Source[] }                    // recruit or release to reach size
+  | { assign: FigureRef; match?: AssignOptions['match']; arrival?: AssignOptions['arrival'] }
+  | { behavior: string; params?: Params; blendMs?: number }
+  | { release: number | 'all'; to?: 'ambient' | 'dormant' }
+  | { patch: FigureRef; with: FigurePatch }
+  | { crossfade: string; dir: 'in' | 'out'; ms: number }  // DOM adapter
+  | { opacity: string; value: number };                   // DOM adapter
+```
+
+**Semantics**
+
+1. **Load.** The director creates one troupe per track and checks that budgets plus the ambient count fit in `maxParticles`. It builds every figure the track lists, then enters `initial`. Async work (fetching compositions, sampling text) happens only here and on `layoutChanged`, never inside a transition.
+2. **Transition.** Run the old state's `exit`, cancel its `after:` timers, then run the new state's `enter` in order. Every action of one transition is issued in the same tick, so it lands in one frame. A transition to the current state re-runs `enter`, which is how cycles repeat.
+3. **Routing.** Engine events go to the track that owns the troupe. DOM and custom events go to every track whose current state lists that trigger. Events nothing listens for are dropped.
+4. **Handlers.** A handler returns a target state name, or `{ goto, actions }`. Its actions run after `exit` and before the target's `enter`. Without `goto`, its actions run in place. A handler that throws is logged, and the track stays in its state.
+5. **Layout changes.** On `layoutChanged` for a bound element, the director re-samples every `text` figure built from it. If the troupe's last `assign` used that figure, it re-assigns with the same options, rematching from live positions.
+6. **Reduced motion.** With `prefers-reduced-motion`, a `behavior` action whose behavior is `explode`, `attract` or `drift` is skipped, and `arrive` runs with a very short blend so formations snap into place over a crossfade.
+
+**Example: the stipple gallery**
+
+```ts
+director.track({
+  name: 'gallery', budget: 60_000,
+  figures: { gallery: { list: [{ composition: '/c/portrait.json' }, { composition: '/c/hands.json' }] } },
+  initial: 'in',
+  states: {
+    in:   { enter: [{ size: 30_000 },                       // first cycle: spawns in place
+                    { assign: { list: 'gallery', advance: true }, match: 'hilbert' },
+                    { behavior: 'arrive', params: { overshoot: 0 } }],
+            on: { arrived: 'hold', timeout: 'hold' } },
+    hold: { enter: [{ behavior: 'relax' },
+                    { patch: { list: 'gallery' }, with: { drift: { scaleRatePerSec: 0.004 } } }],
+            on: { 'after:8000': 'out' } },
+    out:  { enter: [{ behavior: 'explode', params: { kind: 'radial', speed: 900, k: 1.5 } }],
+            on: { 'after:700': 'in' } },
+  },
+});
+```
+
+**Example: a click burst** (the handler passes the click position explicitly)
+
+```ts
+director.track({
+  name: 'sparks', budget: 4_000, initial: 'idle',
+  states: {
+    idle:  { on: { 'click:hero': (e) => ({ goto: 'burst', actions: [
+               { size: 2_000, from: [{ spawn: { at: 'disc', center: e.position, radius: 4 } }] },
+               { behavior: 'explode', params: { kind: 'radial', center: e.position, speed: 600,
+                                                color: [1, 0.8, 0.3, 1], size: 2 } },
+             ] }) } },
+    burst: { on: { 'after:1500': 'idle' }, exit: [{ release: 'all', to: 'dormant' }] },
+  },
+});
+```
+
+**Example: a headline handoff**
+
+```ts
+director.track({
+  name: 'headline', budget: 12_000,
+  figures: { title: { text: 'headline' } },
+  initial: 'hidden',
+  states: {
+    hidden:  { enter: [{ opacity: 'headline', value: 0 }], on: { 'visible:headline': 'form' } },
+    form:    { enter: [{ size: 8_000 }, { assign: 'title' }, { behavior: 'arrive' }],
+               on: { arrived: 'settle', timeout: 'settle' } },
+    settle:  { enter: [{ behavior: 'relax' }], on: { converged: 'handoff', 'after:1500': 'handoff' } },
+    handoff: { enter: [{ crossfade: 'headline', dir: 'in', ms: 300 },
+                       { behavior: 'relax', params: { alpha: 0 } }],
+               on: { 'after:300': 'shown' } },
+    shown:   { enter: [{ release: 'all', to: 'dormant' }] },
+  },
+});
+```
+
+## DOM adapter
+
+The adapter is the only module that touches the DOM. It turns elements into figure sources and DOM events into director events. The director calls it, and the engine never imports it.
+
+**Binding elements.** The page binds elements from code, by name. Names are the only vocabulary tracks use (`click:hero`, `{ text: 'headline' }`); the adapter never scans the DOM.
+
+```ts
+interface DomAdapter {
+  bind(name: string, el: Element, opts?: { text?: boolean; events?: ('click' | 'visible')[] }): void;
+  unbind(name: string): void;
+  sample(name: string): Promise<MaskFigure>;     // glyph mask from the element's current layout
+  crossfade(name: string, dir: 'in' | 'out', ms: number): Promise<void>;
+  setOpacity(name: string, value: number): void;
+  onEvent(cb: (e: DomEvent) => void): Unsub;      // wired to the director
+  onView(cb: (v: { size: Vec2; dpr: number; scroll: Vec2 }) => void): Unsub;  // wired to engine.setView
+}
+
+type DomEvent =
+  | { type: 'click'; name: string; position: Vec2 }        // viewport CSS px
+  | { type: 'visible' | 'hidden'; name: string; ratio: number }
+  | { type: 'layoutChanged'; name: string }
+  | { type: 'scroll'; y: number; velocity: number };       // used to delay handoffs
+
+// page setup
+const adapter = createDomAdapter();
+adapter.bind('headline', document.querySelector('h1')!, { text: true, events: ['visible'] });
+adapter.bind('hero', document.querySelector('#hero')!, { events: ['click'] });
+adapter.onView((v) => engine.setView(v));
+adapter.onEvent((e) => director.dispatch(e));
+```
+
+`text: true` tells the adapter to watch the element for layout changes (resize, mutation, font load). `unbind` stops observation and emits nothing further; a track still holding a figure from that element keeps it until it re-assigns.
+
+**Text sampling**
+
+1. Collect line boxes: walk the element's text nodes and call `Range.getClientRects` on each.
+2. Rebuild each line with `fillText` on an OffscreenCanvas at device pixel ratio, using the element's computed font, letter-spacing and color. There is no shippable API that rasterizes arbitrary DOM, so each element type gets an adapter of its own: text first, `<img>` next.
+3. The mask becomes a document-space figure source. Coverage gives density; computed color gives the color channel.
+
+**Observation.** `ResizeObserver` and `MutationObserver` on bound elements, plus `document.fonts.ready`. Any change re-samples and sends the director a `layoutChanged(el)` event. The director decides whether to re-assign; re-assigning rematches from live positions.
+
+**Handoff control.** `crossfade(el, dir, ms)` animates element opacity with the Web Animations API. While particles own the element's visual, the element stays in the accessibility tree, at opacity 0 rather than `display: none`.
+
+**Events forwarded:** IntersectionObserver visibility, clicks on bound elements (carrying their viewport position, which the director passes explicitly into spawn origins and behavior params), history and route changes, and custom events dispatched on bound elements.
+
+## Editor (separate tool)
+
+The editor is a separate app built on the same engine. It authors compositions and previews them with the live stipple kernel, so what you see in the editor is what the site renders. It exports a composition, never particle positions.
+
+**What it edits**
+
+- **Placement:** position, rotation and scale in normalized viewport space, plus a fit mode, previewed at several aspect ratios.
+- **Filter chain:** an ordered list of GPU passes: saturation, inversion, levels and gamma, contrast, blur, edge boost. Extensible: each filter is a WGSL fragment pass with a parameter schema.
+- **Stipple parameters:** particle count, tone curve (default ρ²), relaxation gain, and an optional grid resolution that overrides the engine's automatic choice.
+- **Channel bindings:** map → particle attribute through a curve, e.g. density → size, source RGB → color. A new attribute is a new binding, with no format change.
+- **Hold behavior:** drift rate for relaxing outward.
+
+**What the engine must expose to support it:** `createFigure` from an image plus filter chain, live re-parameterization of filters and bindings without re-creating the figure, and an `assign` to a figure. `updateFigure` exists for the editor, and the site may use it as well. The editor needs no private API.
+
+**Composition asset** (one JSON file plus the source image)
+
+```json
+{
+  "version": 1,
+  "image": "portrait.webp",
+  "transform": { "x": 0.5, "y": 0.5, "scale": 0.8, "rotation": 0, "fit": "contain" },
+  "filters": [
+    { "type": "saturation", "amount": 0 },
+    { "type": "invert" },
+    { "type": "levels", "black": 0.08, "white": 0.92, "gamma": 1.1 }
+  ],
+  "stipple": { "count": 30000, "tone": "square", "gain": 0.6, "grid": 1024 },
+  "bindings": [
+    { "from": "density", "to": "size", "curve": [[0, 1.0], [1, 3.5]] },
+    { "from": "source.rgb", "to": "color" }
+  ],
+  "hold": { "scaleRatePerSec": 0.004 }
+}
+```
+
+The site loads compositions by URL, and the director's `nextComposition()` cycles through an ordered list of them.
+
+## Lifecycle and policies
+
+These apply to every troupe, and none of them changes the contract.
+
+| Situation | Policy |
+| --- | --- |
+| Unclaimed particles | Dormant by default (ambient count 0). A page that calls `setAmbient(n)` gets n particles running `drift` at low alpha, and recruits claim from them before spawning |
+| `prefers-reduced-motion` | The director skips phase lists. Formations appear by crossfading in place with zero velocity, and handoffs happen immediately |
+| Tab hidden | `frame` stops with requestAnimationFrame. On return, the timestep accumulator resets, so no substeps pile up |
+| GPU device lost | The engine re-requests the device, rebuilds buffers and pipelines, and re-creates figures from the sources it kept. On `deviceRestored`, the director replays each troupe's current size, last assignment and behavior; particles come back from ambient or spawn. No snapshots |
+| No WebGPU | `init` rejects. The host page shows the static DOM, and text stays visible because handoff never ran |
+| Pool oversubscribed | Rejected when definitions load, by the budget check. At runtime, `recruit` takes only what is free |
+
+## Risks and prototype order
+
+Build the riskiest pieces first, each as a standalone harness before integration. The budgets below are targets to measure against, not measurements.
+
+1. **Live stipple kernel cost.** Jump flooding plus atomic accumulation for 30k particles on an integrated GPU, against a 2 ms per-frame budget while converging. If it misses: lower R, or relax every other frame.
+2. **Motion feel.** Braking envelope, overshoot cap and switch blending, tuned by eye. Success criterion: explode-to-image transitions show no visible hard stops or pops.
+3. **Matching from scattered clouds.** Compare Hilbert rank matching with and without odd–even swap refinement on post-explosion clouds. Count long crossing paths.
+4. **Ambient claims.** The bounding-box-first, then rank-stratified heuristic. Watch for stragglers arriving long after the rest of the formation.
+5. **Text handoff fidelity.** Glyph coverage and color of the particle formation against the real text at 16, 32 and 96 px. The crossfade has to read as continuous.
+6. **Uber-shader divergence** with 6 or more live behaviors. Profile before building sorted dispatch.
+7. **Scroll lag during handoff** on iOS Safari and Android Chrome.

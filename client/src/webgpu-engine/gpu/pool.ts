@@ -4,7 +4,7 @@ export const MOTION_STRIDE = 24;
 export const LOOK_STRIDE = 12;
 export const CTRL_STRIDE = 16;
 
-/** The block scan in membership.wgsl handles at most 1024 blocks of 256. */
+/** The block scan in shaders/membership.wgsl handles at most 1024 blocks of 256. */
 export const HARD_MAX_PARTICLES = 1024 * 256;
 
 const USAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;

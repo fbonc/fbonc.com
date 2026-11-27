@@ -1,7 +1,8 @@
-// Behavior ABI codegen: params structs and loaders, identifier prefixing, and the dispatch switch.
-// The generated code expects `prm(slot, i)` / `prm4(slot, i)` from the simulate shader.
+// Behavior ABI codegen: selects and fills templates from shaders/behaviors/codegen.tmpl.wgsl,
+// and prefixes each behavior's top-level identifiers. Writes no WGSL of its own.
 
 import type { ParamField } from '../../core';
+import { fillTemplate } from '../shaders';
 import type { BehaviorEntry } from './registry';
 
 /** `orbit` → `OrbitParams`, `soft_land` → `SoftLandParams`. */
@@ -9,37 +10,32 @@ export function paramsStructName(id: string): string {
   return id.split('_').map((s) => s[0].toUpperCase() + s.slice(1)).join('') + 'Params';
 }
 
-function wgslType(field: ParamField): string {
+/** Template suffix for a param's storage shape; enums are u32 indices, colors are vec4. */
+function shapeOf(field: ParamField): 'f32' | 'u32' | 'vec2' | 'vec4' {
   if (typeof field.type === 'object' || field.type === 'u32') return 'u32';
   if (field.type === 'f32') return 'f32';
-  if (field.type === 'vec2') return 'vec2f';
-  return 'vec4f';
-}
-
-function loadExpr(field: ParamField): string {
-  const o = field.offset;
-  if (typeof field.type === 'object' || field.type === 'u32') return `bitcast<u32>(prm(s, ${o}u))`;
-  if (field.width === 1) return `prm(s, ${o}u)`;
-  if (field.width === 2) return `vec2f(prm(s, ${o}u), prm(s, ${o + 1}u))`;
-  return `prm4(s, ${o}u)`;
+  if (field.type === 'vec2') return 'vec2';
+  return 'vec4';
 }
 
 function paramsCode(entry: BehaviorEntry): string {
-  const name = paramsStructName(entry.id);
-  // WGSL forbids empty structs.
   const members = entry.fields.length
-    ? entry.fields.map((f) => `  ${f.name}: ${wgslType(f)},`).join('\n')
-    : '  _unused: u32,';
-  const loads = entry.fields.map((f) => `  P.${f.name} = ${loadExpr(f)};`).join('\n');
-  return `struct ${name} {\n${members}\n}\n` +
-    `fn gen_load_${entry.id}(s: u32) -> ${name} {\n  var P: ${name};\n${loads}\n  return P;\n}\n`;
+    ? entry.fields.map((f) => fillTemplate(`member_${shapeOf(f)}`, { name: f.name }))
+    : [fillTemplate('member_none', {})];
+  const loads = entry.fields.map((f) => fillTemplate(`load_${shapeOf(f)}`, { name: f.name, offset: f.offset }));
+  return fillTemplate('params', {
+    struct: paramsStructName(entry.id),
+    id: entry.id,
+    members: members.join('\n'),
+    loads: loads.join('\n'),
+  });
 }
 
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, '');
 }
 
-/** Top-level declarations only: text at brace depth 0. */
+/** Names declared at brace depth 0. */
 function topLevelNames(src: string): string[] {
   let depth = 0;
   let top = '';
@@ -55,32 +51,27 @@ function topLevelNames(src: string): string[] {
   return [...top.matchAll(decl)].map((m) => m[1]);
 }
 
+function prefixed(id: string, name: string): string {
+  return `${id}__${name}`;
+}
+
 /** Prefixes every top-level identifier with `<id>__`, so behaviors can't collide. */
 export function prefixIdentifiers(src: string, id: string): string {
   let out = stripComments(src);
   for (const name of topLevelNames(out)) {
-    out = out.replace(new RegExp(`(?<![\\w.])${name}\\b`, 'g'), `${id}__${name}`);
+    out = out.replace(new RegExp(`(?<![\\w.])${name}\\b`, 'g'), prefixed(id, name));
   }
   return out;
 }
 
-const FALLBACK = '{ var o = out_default(); o.accel = drag_accel(p.vel, 2.0); return o; }';
-
 /** Params structs, prefixed behavior bodies and `dispatch` for the given entries. */
 export function generateBehaviors(entries: readonly BehaviorEntry[]): string {
-  const parts: string[] = [];
-  const cases: string[] = [];
-  for (const e of entries) {
-    const { wgsl, entry } = e.def.impls.webgpu;
-    parts.push(`// ---- behavior: ${e.id}\n${paramsCode(e)}\n${prefixIdentifiers(wgsl, e.id)}`);
-    cases.push(`    case ${e.index}u: { return ${e.id}__${entry}(p, ctx, gen_load_${e.id}(s)); }`);
-  }
-  parts.push(
-    'fn dispatch(b: u32, p: Particle, ctx: Ctx, s: u32) -> Out {\n' +
-    '  switch b {\n' +
-    cases.join('\n') + (cases.length ? '\n' : '') +
-    `    default: ${FALLBACK}\n` +
-    '  }\n}\n',
-  );
-  return parts.join('\n');
+  const parts = entries.map((e) => paramsCode(e) + '\n\n' + prefixIdentifiers(e.def.impls.webgpu.wgsl, e.id));
+  const cases = entries.map((e) => fillTemplate('dispatch_case', {
+    index: e.index,
+    id: e.id,
+    entry: prefixed(e.id, e.def.impls.webgpu.entry),
+  }));
+  parts.push(fillTemplate('dispatch', { cases: cases.join('\n') }));
+  return parts.join('\n\n');
 }

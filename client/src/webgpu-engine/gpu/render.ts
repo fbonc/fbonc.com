@@ -1,8 +1,7 @@
 // The render pass: one instanced draw over [0, highWater).
 
-import commonWgsl from './common.wgsl?raw';
 import type { Pool } from './pool';
-import renderWgsl from './render.wgsl?raw';
+import { renderSource } from './shaders';
 
 export type RenderView = { cssWidth: number; cssHeight: number; pxWidth: number; pxHeight: number; dpr: number };
 
@@ -13,7 +12,7 @@ export class Render {
   private boundVersion = -1;
 
   constructor(private device: GPUDevice, format: GPUTextureFormat, private pool: Pool) {
-    const module = device.createShaderModule({ label: 'render', code: commonWgsl + renderWgsl });
+    const module = device.createShaderModule({ label: 'render', code: renderSource });
     const premultiplied: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
     this.pipeline = device.createRenderPipeline({
       label: 'render',

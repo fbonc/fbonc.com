@@ -1,5 +1,6 @@
 // The behavior library and ABI. Every behavior, built-in or registered, is written against this.
 // `rand(seed)` comes from common.wgsl.
+// Behavior bodies live beside this file; codegen.tmpl.wgsl wraps them.
 // Note: the design names the target field `target`, which WGSL reserves, so it is `tgt`.
 
 struct Particle {
@@ -86,4 +87,11 @@ fn contain_accel(pos: vec2f, rect: vec4f, stiffness: f32) -> vec2f {
   if (rect.z <= 0.0 || rect.w <= 0.0) { return vec2f(0.0); }
   let inside = clamp(pos, rect.xy, rect.xy + rect.zw);
   return (inside - pos) * stiffness;
+}
+
+// What dispatch runs for a behavior id with no compiled implementation (unknown, or failed to compile).
+fn behavior_fallback(p: Particle, ctx: Ctx) -> Out {
+  var o = out_default();
+  o.accel = drag_accel(p.vel, 2.0);
+  return o;
 }

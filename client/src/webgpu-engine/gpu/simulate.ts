@@ -1,10 +1,9 @@
 // The simulate pass: an uber-shader built from every registered behavior.
 // Rebuilding is async; the previous pipeline keeps running until the new one is ready.
 
-import { BehaviorRegistry, behaviorLibWgsl, generateBehaviors, type BehaviorEntry } from './behaviors';
-import commonWgsl from './common.wgsl?raw';
+import { BehaviorRegistry, generateBehaviors, type BehaviorEntry } from './behaviors';
 import type { Pool } from './pool';
-import simulateWgsl from './simulate.wgsl?raw';
+import { simulateSource } from './shaders';
 import type { Slots } from './slots';
 
 export const STEP = 1 / 120;
@@ -102,7 +101,7 @@ export class Simulate {
 
   /** The shader module, or its error messages. */
   private async compile(entries: readonly BehaviorEntry[]): Promise<GPUShaderModule | string[]> {
-    const code = [commonWgsl, behaviorLibWgsl, generateBehaviors(entries), simulateWgsl].join('\n');
+    const code = simulateSource(generateBehaviors(entries));
     this.device.pushErrorScope('validation');
     const module = this.device.createShaderModule({ label: 'simulate', code });
     const info = await module.getCompilationInfo();
