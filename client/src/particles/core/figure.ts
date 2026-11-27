@@ -1,4 +1,4 @@
-// Figure sources: where particles can go.
+// Figure sources: where particles can go. Arguments to createFigure / updateFigure.
 //
 // A figure is final maps plus placement. Producing the maps (filters, tone curves, text
 // rasterization) happens upstream: in the editor for compositions, in the DOM adapter for text.

@@ -1,7 +1,7 @@
 // Demo, increment 1: ambient drift. Click to toggle between 20k and 4k ambient particles,
 // which exercises spawning and retiring to dormant.
 
-import { createWebGPUEngine } from '../gpu';
+import { createWebGPUEngine } from '../webgpu';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#webgpu')!;
 const engine = createWebGPUEngine();

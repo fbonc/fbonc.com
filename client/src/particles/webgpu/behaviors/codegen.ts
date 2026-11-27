@@ -1,8 +1,8 @@
 // Behavior ABI codegen: selects and fills templates from shaders/behaviors/codegen.tmpl.wgsl,
 // and prefixes each behavior's top-level identifiers. Writes no WGSL of its own.
 
-import type { ParamField } from '../../core';
 import { fillTemplate } from '../shaders';
+import type { ParamField } from './params';
 import type { BehaviorEntry } from './registry';
 
 /** Params structs, prefixed behavior bodies and `dispatch` for the given entries. */

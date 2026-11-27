@@ -1,4 +1,5 @@
-// The particle pool: three buffers split by who reads them, grown by doubling on demand.
+// The particle buffers: motion, appearance and control, split by who reads them.
+// Layouts match `Motion`, `Look` and `Ctrl` in shaders/common.wgsl. Grown by doubling on demand.
 
 export const MOTION_STRIDE = 24;
 export const LOOK_STRIDE = 12;
@@ -9,13 +10,13 @@ export const HARD_MAX_PARTICLES = 1024 * 256;
 
 const USAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
 
-export class Pool {
+export class Particles {
   capacity: number;
 
-  /** Simulate and render run over [0, highWater). */
+  /** Passes run over [0, highWater). */
   highWater = 0;
 
-  /** Bumped whenever the buffers are replaced, so dependants rebuild bind groups. */
+  /** Bumped whenever the buffers are replaced, so passes rebuild their bind groups. */
   version = 0;
 
   motion!: GPUBuffer;
@@ -37,7 +38,7 @@ export class Pool {
   reserve(count: number, encoder: GPUCommandEncoder): void {
     if (count <= this.capacity) return;
     if (count > this.maxParticles) {
-      throw new RangeError(`pool would exceed maxParticles (${this.maxParticles})`);
+      throw new RangeError(`particles would exceed maxParticles (${this.maxParticles})`);
     }
 
     let next = this.capacity;

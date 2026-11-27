@@ -3,12 +3,12 @@
 // Each op is three dispatches: an ordered scan of the selected particles (local, then blocks),
 // then `apply`, which acts on particles by their rank among the selection.
 //   SPAWN:    selection = dormant particles below the high-water mark; the n lowest activate.
-//   TRANSFER: selection = members of slotA; n of them, evenly by rank, move to slotB.
+//   TRANSFER: selection = members of `fromTroupe`; n of them, evenly by rank, move to `toTroupe`.
 
 struct Op {
   mode: u32,
-  slotA: u32,
-  slotB: u32,
+  fromTroupe: u32,
+  toTroupe: u32,
   n: u32,
   origin: u32,
   hw: u32,
@@ -51,7 +51,7 @@ fn selected(i: u32) -> bool {
     return !alive;
   }
 
-  return alive && slot_of(c) == op.slotA;
+  return alive && troupe_of(c) == op.fromTroupe;
 }
 
 // ---- ordered scan
@@ -160,19 +160,19 @@ fn spawn(i: u32) {
     pack2x16float(vec2f(0.0, 2.0)),
   );
 
-  ctrl[i] = Ctrl(op.behavior, op.time, pack_slot_flags(op.slotB, F_ALIVE | F_KICK | F_SNAP), NO_TARGET);
+  ctrl[i] = Ctrl(op.behavior, op.time, pack_troupe_flags(op.toTroupe, F_ALIVE | F_KICK | F_SNAP), NO_TARGET);
 }
 
 fn transfer(i: u32) {
   var c = ctrl[i];
-  c.slotFlags = pack_slot_flags(op.slotB, (flags_of(c) | F_KICK) & ~F_ARRIVED);
+  c.troupeFlags = pack_troupe_flags(op.toTroupe, (flags_of(c) | F_KICK) & ~F_ARRIVED);
   c.beh = (c.beh & 0xffff0000u) | op.behavior;
   c.switchTime = op.time;
   c.tgt = NO_TARGET;
   ctrl[i] = c;
 
   // Retiring: keep the current color, fade alpha to zero.
-  if (op.slotB == SLOT_RETIRE) {
+  if (op.toTroupe == TROUPE_RETIRE) {
     var lk = look[i];
     lk.colorT = pack4x8unorm(vec4f(unpack4x8unorm(lk.color).rgb, 0.0));
     look[i] = lk;
