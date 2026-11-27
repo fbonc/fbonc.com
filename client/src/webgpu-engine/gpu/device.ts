@@ -9,6 +9,7 @@ export interface Gpu {
 /** Rejects when WebGPU, an adapter or a canvas context is unavailable. */
 export async function acquireGpu(canvas: HTMLCanvasElement): Promise<Gpu> {
   if (!navigator.gpu) throw new Error('WebGPU is unavailable');
+
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('No WebGPU adapter');
 
@@ -23,6 +24,7 @@ export async function acquireGpu(canvas: HTMLCanvasElement): Promise<Gpu> {
 
   const context = canvas.getContext('webgpu');
   if (!context) throw new Error('Could not create a WebGPU canvas context');
+
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: 'premultiplied' });
 

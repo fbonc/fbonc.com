@@ -1,5 +1,7 @@
 // Shared prelude: particle storage layout (52 B per particle across three buffers),
-// troupe slots, flags and hashing. Prepended to every gpu-crate shader.
+// troupe slots, flags and hashing. Prepended to every shader.
+
+// ---- particle buffers
 
 // Motion buffer, 24 B.
 struct Motion {
@@ -23,7 +25,9 @@ struct Ctrl {
   tgt: u32,            // target index, or NO_TARGET
 }
 
-// Troupe slot, 320 B: a 16-word header plus the 64-float parameter block.
+// ---- troupe slots
+
+// 320 B: a 16-word header plus the 64-float parameter block.
 struct Slot {
   behavior: u32,
   switchTime: f32,
@@ -37,23 +41,37 @@ struct Slot {
   params: array<vec4f, 16>,
 }
 
-const F_ALIVE: u32 = 1u;
-const F_ARRIVED: u32 = 2u;
-const F_KICK: u32 = 4u;      // the next substep is this particle's first under its behavior
-const F_SNAP: u32 = 8u;      // just spawned: take target rgb and size outright, fade alpha in
-
 const SLOT_AMBIENT: u32 = 0u;
 const SLOT_RETIRE: u32 = 63u;  // fading to dormant
+
+// ---- flags
+
+const F_ALIVE: u32 = 1u;
+const F_ARRIVED: u32 = 2u;
+const F_KICK: u32 = 4u;        // the next substep is this particle's first under its behavior
+const F_SNAP: u32 = 8u;        // just spawned: take target rgb and size outright, fade alpha in
+
 const NO_TARGET: u32 = 0xffffffffu;
 
-fn slot_of(c: Ctrl) -> u32 { return c.slotFlags & 0xffffu; }
-fn flags_of(c: Ctrl) -> u32 { return c.slotFlags >> 16u; }
-fn pack_slot_flags(slot: u32, flags: u32) -> u32 { return (slot & 0xffffu) | (flags << 16u); }
+fn slot_of(c: Ctrl) -> u32 {
+  return c.slotFlags & 0xffffu;
+}
+
+fn flags_of(c: Ctrl) -> u32 {
+  return c.slotFlags >> 16u;
+}
+
+fn pack_slot_flags(slot: u32, flags: u32) -> u32 {
+  return (slot & 0xffffu) | (flags << 16u);
+}
+
+// ---- hashing
 
 // PCG hash.
 fn hash(v: u32) -> u32 {
   let s = v * 747796405u + 2891336453u;
   let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+
   return (w >> 22u) ^ w;
 }
 

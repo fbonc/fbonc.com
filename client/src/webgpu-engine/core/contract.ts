@@ -38,12 +38,6 @@ export type BehaviorDef = {
   impls: { webgpu: { wgsl: string; entry: string } };
 };
 
-export type FilterDef = {
-  type: string;
-  params: ParamSchema;
-  wgsl: string;
-};
-
 export type EngineEvents = {
   arrived: (t: TroupeH, frac: number) => void;
   converged: (t: TroupeH) => void;
@@ -66,7 +60,6 @@ export interface ParticleEngine {
   createFigure(src: FigureSource): Promise<FigureH>;
   updateFigure(f: FigureH, patch: FigurePatch): void;
   registerBehavior(def: BehaviorDef): BehaviorH;
-  registerFilter(def: FilterDef): void;
   createTroupe(name?: string): TroupeH;
   destroyTroupe(t: TroupeH): void;
   setAmbient(count: number): void;

@@ -4,11 +4,14 @@ import { layoutParams, type BehaviorDef, type ParamField } from '../../core';
 
 export interface BehaviorEntry {
   id: string;
+
   /** Stable for the id's lifetime: re-registering an id keeps its index. */
   index: number;
+
   def: BehaviorDef;
   fields: ParamField[];
   builtin: boolean;
+
   /** Compile error from the last build; troupes using it fall back to drag. */
   error?: string;
 }
@@ -22,18 +25,28 @@ export class BehaviorRegistry {
 
   /** Throws on an invalid id or a schema that doesn't fit a slot. */
   register(def: BehaviorDef, builtin = false): BehaviorEntry {
-    if (!ID.test(def.id)) throw new Error(`behavior id "${def.id}" must be a WGSL identifier without "__"`);
+    if (!ID.test(def.id)) {
+      throw new Error(`behavior id "${def.id}" must be a WGSL identifier without "__"`);
+    }
+
     const fields = layoutParams(def.params);
     const existing = this.byId.get(def.id);
-    if (existing?.builtin && !builtin) throw new Error(`"${def.id}" is a built-in behavior`);
+
+    if (existing?.builtin && !builtin) {
+      throw new Error(`"${def.id}" is a built-in behavior`);
+    }
     if (existing) {
       Object.assign(existing, { def, fields, error: undefined });
       return existing;
     }
-    if (this.entries.length >= MAX_BEHAVIORS) throw new RangeError('too many behaviors');
+    if (this.entries.length >= MAX_BEHAVIORS) {
+      throw new RangeError('too many behaviors');
+    }
+
     const entry: BehaviorEntry = { id: def.id, index: this.entries.length, def, fields, builtin };
     this.entries.push(entry);
     this.byId.set(def.id, entry);
+
     return entry;
   }
 

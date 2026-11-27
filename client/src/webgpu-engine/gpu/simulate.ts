@@ -1,5 +1,6 @@
 // The simulate pass: an uber-shader built from every registered behavior.
-// Rebuilding is async; the previous pipeline keeps running until the new one is ready.
+//
+// Rebuilding is async. The previous pipeline keeps running until the new one is ready.
 
 import { BehaviorRegistry, generateBehaviors, type BehaviorEntry } from './behaviors';
 import type { Pool } from './pool';
@@ -13,15 +14,18 @@ export type SimulateFrame = { time: number; steps: number; seed: number };
 const APPEAR_TAU = 0.15;
 const RETIRE_TAU = 0.12;
 
+type CompileResult = { module: GPUShaderModule; errors?: never } | { module?: never; errors: string[] };
+
 export class Simulate {
   private pipeline?: GPUComputePipeline;
   private bindLayout: GPUBindGroupLayout;
   private pipelineLayout: GPUPipelineLayout;
-  private frameBuf: GPUBuffer;
-  private frameData = new ArrayBuffer(32);
   private bindGroup?: GPUBindGroup;
   private boundVersion = -1;
   private buildTicket = 0;
+
+  private frameBuf: GPUBuffer;
+  private frameData = new ArrayBuffer(32);
 
   constructor(
     private device: GPUDevice,
@@ -30,18 +34,29 @@ export class Simulate {
     private registry: BehaviorRegistry,
     private onBehaviorError: (id: string, message: string) => void,
   ) {
-    const storage = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry =>
-      ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } });
+    const storage = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
+      binding,
+      visibility: GPUShaderStage.COMPUTE,
+      buffer: { type },
+    });
+
     this.bindLayout = device.createBindGroupLayout({
       label: 'simulate',
       entries: [
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
-        storage(1, 'storage'), storage(2, 'storage'), storage(3, 'storage'),
-        storage(4, 'read-only-storage'),
+        storage(1, 'storage'),            // motion
+        storage(2, 'storage'),            // look
+        storage(3, 'storage'),            // ctrl
+        storage(4, 'read-only-storage'),  // slots
       ],
     });
     this.pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [this.bindLayout] });
-    this.frameBuf = device.createBuffer({ label: 'simulate frame', size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+
+    this.frameBuf = device.createBuffer({
+      label: 'simulate frame',
+      size: 32,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
   }
 
   /**
@@ -51,32 +66,38 @@ export class Simulate {
   async rebuild(): Promise<void> {
     const ticket = ++this.buildTicket;
     const all = this.registry.all();
-    for (const e of all) e.error = undefined;
+    for (const e of all) {
+      e.error = undefined;
+    }
 
-    let module = await this.compile(all);
-    if (module instanceof Array) {
-      // Isolate the culprits: each custom behavior alone with the built-ins.
-      const builtins = all.filter((e) => e.builtin);
-      for (const e of all.filter((e) => !e.builtin)) {
-        const alone = await this.compile([...builtins, e]);
-        if (alone instanceof Array) e.error = alone.join('\n');
-      }
-      module = await this.compile(all.filter((e) => !e.error));
-      if (module instanceof Array) throw new Error(`simulate shader failed to compile:\n${module.join('\n')}`);
+    let result = await this.compile(all);
+    if (result.errors) {
+      await this.isolateFailures(all);
+      result = await this.compile(all.filter((e) => !e.error));
+    }
+    if (result.errors) {
+      throw new Error(`simulate shader failed to compile:\n${result.errors.join('\n')}`);
     }
 
     const pipeline = await this.device.createComputePipelineAsync({
       label: 'simulate',
       layout: this.pipelineLayout,
-      compute: { module, entryPoint: 'main' },
+      compute: { module: result.module, entryPoint: 'main' },
     });
-    if (ticket !== this.buildTicket) return;   // a newer build superseded this one
+
+    // A newer build superseded this one.
+    if (ticket !== this.buildTicket) return;
+
     this.pipeline = pipeline;
-    for (const e of all) if (e.error) this.onBehaviorError(e.id, e.error);
+    for (const e of all) {
+      if (e.error) this.onBehaviorError(e.id, e.error);
+    }
   }
 
   encode(encoder: GPUCommandEncoder, frame: SimulateFrame): void {
     if (!this.pipeline || frame.steps === 0 || this.pool.highWater === 0) return;
+
+    // Matches `Frame` in shaders/simulate.wgsl.
     const f32 = new Float32Array(this.frameData);
     const u32 = new Uint32Array(this.frameData);
     f32[0] = frame.time;
@@ -99,21 +120,37 @@ export class Simulate {
     this.frameBuf.destroy();
   }
 
-  /** The shader module, or its error messages. */
-  private async compile(entries: readonly BehaviorEntry[]): Promise<GPUShaderModule | string[]> {
+  /** Compiles each custom behavior alone with the built-ins and marks the ones that fail. */
+  private async isolateFailures(all: readonly BehaviorEntry[]): Promise<void> {
+    const builtins = all.filter((e) => e.builtin);
+    const custom = all.filter((e) => !e.builtin);
+
+    for (const e of custom) {
+      const alone = await this.compile([...builtins, e]);
+      if (alone.errors) e.error = alone.errors.join('\n');
+    }
+  }
+
+  private async compile(entries: readonly BehaviorEntry[]): Promise<CompileResult> {
     const code = simulateSource(generateBehaviors(entries));
+
     this.device.pushErrorScope('validation');
     const module = this.device.createShaderModule({ label: 'simulate', code });
     const info = await module.getCompilationInfo();
     await this.device.popErrorScope();
+
     const errors = info.messages
       .filter((m) => m.type === 'error')
       .map((m) => `${m.lineNum}:${m.linePos} ${m.message}`);
-    return errors.length ? errors : module;
+
+    return errors.length ? { errors } : { module };
   }
 
   private bind(): GPUBindGroup {
-    if (this.bindGroup && this.boundVersion === this.pool.version) return this.bindGroup;
+    if (this.bindGroup && this.boundVersion === this.pool.version) {
+      return this.bindGroup;
+    }
+
     this.bindGroup = this.device.createBindGroup({
       label: 'simulate',
       layout: this.bindLayout,
@@ -126,6 +163,7 @@ export class Simulate {
       ],
     });
     this.boundVersion = this.pool.version;
+
     return this.bindGroup;
   }
 }
