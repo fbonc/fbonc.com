@@ -7,5 +7,3 @@ export type TroupeH = Handle<'troupe'>;
 
 /** A place particles can go: a density map plus channel maps. */
 export type FigureH = Handle<'figure'>;
-
-export type BehaviorH = Handle<'behavior'>;

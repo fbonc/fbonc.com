@@ -12,6 +12,7 @@ struct Ctx {
   dt: f32,             // fixed step, 1/120 s
   time: f32,           // seconds since init
   sinceSwitch: f32,    // seconds since this particle's behavior switch
+  view: vec2f,         // viewport size, CSS px
   firstStep: bool,
   hasTarget: bool,
   hasCentroid: bool,
@@ -35,7 +36,7 @@ fn out_default() -> Out {
   return Out(vec2f(0.0), vec2f(0.0), vec4f(0.0), 0.0, 0u);
 }
 
-// What dispatch runs for a behavior id with no compiled implementation (unknown, or failed to compile).
+// What dispatch runs without a compiled behavior: none set, or it failed to compile.
 fn behavior_fallback(p: Particle, ctx: Ctx) -> Out {
   var o = out_default();
   o.accel = drag_accel(p.vel, 2.0);

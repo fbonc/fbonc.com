@@ -1,4 +1,4 @@
-import type { Vec2 } from './math';
+import type { Rect, Vec2 } from './math';
 
 export type Fit = 'contain' | 'cover';
 
@@ -12,7 +12,7 @@ export type FigureTransform = {
 
 export type FigurePlacement =
   | { space: 'viewport'; transform: FigureTransform }
-  | { space: 'document'; rect: { x: number; y: number; w: number; h: number } };  // CSS px
+  | { space: 'document'; rect: Rect };  // CSS px
 
 export type FigureSource = {
   /** Final density in the red channel (or alpha for glyph masks); no further shaping is applied. */

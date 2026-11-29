@@ -71,7 +71,7 @@ export class Particles {
   }
 
   private allocate(capacity: number): void {
-    // New buffers are zeroed, so every particle starts dormant.
+    // New buffers are zeroed, so every slot starts free.
     this.motion = this.device.createBuffer({ label: 'motion', size: capacity * MOTION_STRIDE, usage: USAGE });
     this.look = this.device.createBuffer({ label: 'look', size: capacity * LOOK_STRIDE, usage: USAGE });
     this.ctrl = this.device.createBuffer({ label: 'ctrl', size: capacity * CTRL_STRIDE, usage: USAGE });

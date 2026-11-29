@@ -16,15 +16,15 @@ export class Accounting {
   }
 
   /**
-   * How many of `n` can spawn, and the high-water mark that needs. Dormant indices below the
+   * How many of `n` can spawn, and the high-water mark that needs. Free slots below the
    * current mark are reused first; the mark grows for the rest, up to `maxParticles`.
    */
   planSpawn(n: number, highWater: number, maxParticles: number): { n: number; highWater: number } {
-    const dormantBelow = highWater - this.alive;
-    const needed = Math.min(highWater + Math.max(0, n - dormantBelow), maxParticles);
+    const freeBelow = highWater - this.alive;
+    const needed = Math.min(highWater + Math.max(0, n - freeBelow), maxParticles);
 
     return {
-      n: Math.max(0, Math.min(n, dormantBelow + (needed - highWater))),
+      n: Math.max(0, Math.min(n, freeBelow + (needed - highWater))),
       highWater: needed,
     };
   }

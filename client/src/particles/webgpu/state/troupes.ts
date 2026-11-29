@@ -2,8 +2,10 @@ import type { Params } from '../../core';
 import { packParams, type BehaviorEntry } from '../behaviors';
 
 export const TROUPE_COUNT = 64;
-export const TROUPE_AMBIENT = 0;
 export const TROUPE_RETIRE = 63;
+
+/** Not a registered behavior, so dispatch runs the fallback. Matches `NO_BEHAVIOR` in shaders/common.wgsl. */
+export const NO_BEHAVIOR = 0xffff;
 
 const ENTRY_WORDS = 80;
 const PARAMS_AT = 16;
@@ -31,7 +33,10 @@ export class Troupes {
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
     });
 
-    for (let t = TROUPE_RETIRE - 1; t > TROUPE_AMBIENT; t--) {
+    for (let t = 0; t < TROUPE_COUNT; t++) {
+      this.clear(t, 0);
+    }
+    for (let t = TROUPE_RETIRE - 1; t >= 0; t--) {
       this.free.push(t);
     }
   }
@@ -43,6 +48,17 @@ export class Troupes {
   unclaim(troupe: number): void {
     this.free.push(troupe);
     this.free.sort((a, b) => b - a);
+  }
+
+  /** Back to no behavior and no params. */
+  clear(troupe: number, time: number): void {
+    const w = troupe * ENTRY_WORDS;
+
+    this.u32.fill(0, w, w + ENTRY_WORDS);
+    this.u32[w + H_BEHAVIOR] = NO_BEHAVIOR;
+    this.f32[w + H_SWITCH_TIME] = time;
+
+    this.dirty = true;
   }
 
   setBehavior(troupe: number, entry: BehaviorEntry, params: Params, time: number, blendMs: number): void {

@@ -34,8 +34,9 @@ struct Troupe {
   params: array<vec4f, 16>,
 }
 
-const TROUPE_AMBIENT: u32 = 0u;
-const TROUPE_RETIRE: u32 = 63u;  // fading to dormant
+const TROUPE_RETIRE: u32 = 63u;  // fading out, then free
+
+const NO_BEHAVIOR: u32 = 0xffffu;
 
 const F_ALIVE: u32 = 1u;
 const F_ARRIVED: u32 = 2u;

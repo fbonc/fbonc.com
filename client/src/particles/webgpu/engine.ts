@@ -1,16 +1,16 @@
 import type {
   BehaviorDef,
-  BehaviorH,
   EngineEvents,
   EngineOptions,
   FigureH,
   ParticleEngine,
   Params,
   Source,
+  SpawnOrigin,
   TroupeH,
   View,
 } from '../core';
-import { BUILTIN_BEHAVIORS, BehaviorRegistry, validateParams, type BehaviorEntry } from './behaviors';
+import { indexBehaviors, validateParams, type BehaviorEntry } from './behaviors';
 import { Accounting } from './engine/accounting';
 import { STEP, StepClock } from './engine/clock';
 import { acquireGpu, type Gpu } from './engine/device';
@@ -19,19 +19,24 @@ import { MembershipPass, type MemberOp, type Origin } from './passes/membership'
 import { RenderPass } from './passes/render';
 import { SimulatePass } from './passes/simulate';
 import { Particles } from './state/particles';
-import { TROUPE_AMBIENT, TROUPE_RETIRE, Troupes } from './state/troupes';
-
-/**
- * Ambient lives in the viewport plus this fraction of its larger side on every edge,
- * so particles flow in from off-screen and edge effects stay out of view.
- */
-const AMBIENT_MARGIN = 0.1;
+import { TROUPE_COUNT, TROUPE_RETIRE, Troupes } from './state/troupes';
 
 type Frame = { encoder: GPUCommandEncoder; ops: MemberOp[] };
 type Command = (f: Frame) => void;
 
+/** What a TroupeH points at. */
+type TroupeRef = { index: number; name?: string; destroyed: boolean };
+
+type RecruitSource = { troupe: TroupeRef } | { origin: Origin };
+
 function notYet(method: string): never {
-  throw new Error(`${method}() is not implemented yet`);
+  throw new Error(`${method} is not implemented yet`);
+}
+
+function checkCount(n: number): void {
+  if (!Number.isInteger(n) || n < 0) {
+    throw new RangeError(`count must be a non-negative integer, got ${n}`);
+  }
 }
 
 export class WebGPUEngine implements ParticleEngine {
@@ -44,7 +49,7 @@ export class WebGPUEngine implements ParticleEngine {
   private simulatePass!: SimulatePass;
   private renderPass!: RenderPass;
 
-  private registry = new BehaviorRegistry();
+  private behaviors = new Map<string, BehaviorEntry>();
   private events = new Emitter<EngineEvents>();
   private clock = new StepClock();
   private accounting = new Accounting();
@@ -53,28 +58,25 @@ export class WebGPUEngine implements ParticleEngine {
   private view: View = { size: [1, 1], dpr: 1, scroll: [0, 0] };
   private simTime = 0;
   private frameIndex = 0;
-  private rebuildQueued = false;
 
   async init(canvas: HTMLCanvasElement, opts: EngineOptions): Promise<void> {
+    this.behaviors = indexBehaviors(opts.behaviors);
     this.gpu = await acquireGpu(canvas);
     this.canvas = canvas;
 
     const { device, format } = this.gpu;
-    const onBehaviorError = (id: string, msg: string) => this.events.emit('behaviorError', id, msg);
 
     this.particles = new Particles(device, opts.initialCapacity, opts.maxParticles);
     this.troupes = new Troupes(device);
     this.membershipPass = new MembershipPass(device, this.particles);
-    this.simulatePass = new SimulatePass(device, this.particles, this.troupes, this.registry, onBehaviorError);
+    this.simulatePass = new SimulatePass(device, this.particles, this.troupes);
     this.renderPass = new RenderPass(device, format, this.particles);
 
-    for (const def of BUILTIN_BEHAVIORS) {
-      this.registry.register(def, true);
-    }
-    await this.simulatePass.rebuild();
+    await this.simulatePass.build([...this.behaviors.values()]);
 
-    this.troupes.setBehavior(TROUPE_AMBIENT, this.behavior('drift'), this.ambientParams(), 0, 0);
-    this.troupes.setBehavior(TROUPE_RETIRE, this.behavior('drag'), { k: 1 }, 0, 0);
+    for (const e of this.behaviors.values()) {
+      if (e.error) this.events.emit('behaviorError', e.id, e.error);
+    }
   }
 
   dispose(): void {
@@ -108,7 +110,7 @@ export class WebGPUEngine implements ParticleEngine {
     const canvas = this.canvas!;
 
     this.membershipPass.encode(frame.encoder, frame.ops, this.simTime, seed);
-    this.simulatePass.encode(frame.encoder, { time: this.simTime, dt: STEP, steps, seed });
+    this.simulatePass.encode(frame.encoder, { time: this.simTime, dt: STEP, steps, seed, view: this.view.size });
     this.renderPass.encode(frame.encoder, context.getCurrentTexture().createView(), {
       cssWidth: this.view.size[0],
       cssHeight: this.view.size[1],
@@ -129,38 +131,89 @@ export class WebGPUEngine implements ParticleEngine {
       this.canvas.width = Math.max(1, Math.round(v.size[0] * v.dpr));
       this.canvas.height = Math.max(1, Math.round(v.size[1] * v.dpr));
     }
+  }
 
-    this.queue.push(() => {
-      this.troupes.setBehavior(TROUPE_AMBIENT, this.behavior('drift'), this.ambientParams(), this.simTime, 0);
+  createTroupe(name?: string): TroupeH {
+    if (!this.gpu) throw new Error('createTroupe before init');
+
+    const index = this.troupes.claim();
+    if (index === undefined) {
+      throw new RangeError(`all ${TROUPE_COUNT - 1} troupes are in use`);
+    }
+
+    this.queue.push(() => this.troupes.clear(index, this.simTime));
+
+    const ref: TroupeRef = { index, name, destroyed: false };
+
+    return ref as unknown as TroupeH;
+  }
+
+  destroyTroupe(t: TroupeH): void {
+    const ref = this.ref(t);
+    ref.destroyed = true;
+
+    this.queue.push((f) => {
+      this.transfer(f, ref.index, TROUPE_RETIRE, this.accounting.membersOf(ref.index));
+      this.troupes.unclaim(ref.index);
     });
   }
 
-  registerBehavior(def: BehaviorDef): BehaviorH {
-    const entry = this.registry.register(def);
+  recruit(t: TroupeH, n: number, from: Source[]): void {
+    checkCount(n);
 
-    // Batch registrations made in the same task into one rebuild.
-    if (!this.rebuildQueued) {
-      this.rebuildQueued = true;
-      queueMicrotask(() => {
-        this.rebuildQueued = false;
-        this.simulatePass.rebuild().catch((err) => console.error(err));
-      });
-    }
+    const to = this.ref(t);
+    const sources: RecruitSource[] = from.map((s) => {
+      if ('spawn' in s) return { origin: this.origin(s.spawn) };
 
-    return entry as unknown as BehaviorH;
-  }
+      const troupe = this.ref(s);
+      if (troupe === to) throw new Error('a troupe cannot recruit from itself');
 
-  setAmbient(count: number): void {
-    if (!Number.isInteger(count) || count < 0) {
-      throw new RangeError('ambient count must be a non-negative integer');
+      return { troupe };
+    });
+
+    let lastOrigin: Origin | undefined;
+    for (const s of sources) {
+      if ('origin' in s) lastOrigin = s.origin;
     }
 
     this.queue.push((f) => {
-      const diff = count - this.accounting.membersOf(TROUPE_AMBIENT);
-      const [x, y, w, h] = this.ambientBounds();
+      let left = n;
 
-      if (diff > 0) this.spawn(f, TROUPE_AMBIENT, diff, { kind: 'rect', x, y, w, h });
-      if (diff < 0) this.transfer(f, TROUPE_AMBIENT, TROUPE_RETIRE, -diff);
+      for (const s of sources) {
+        if (left === 0) return;
+
+        left -= 'origin' in s
+          ? this.spawn(f, to.index, left, s.origin)
+          : this.transfer(f, s.troupe.index, to.index, left);
+      }
+
+      if (left > 0 && lastOrigin) {
+        this.spawn(f, to.index, left, lastOrigin);
+      }
+    });
+  }
+
+  release(t: TroupeH, n?: number): void {
+    if (n !== undefined) checkCount(n);
+
+    const ref = this.ref(t);
+
+    this.queue.push((f) => {
+      this.transfer(f, ref.index, TROUPE_RETIRE, n ?? this.accounting.membersOf(ref.index));
+    });
+  }
+
+  setBehavior(t: TroupeH, b: BehaviorDef, p: Params = {}, blendMs = 0): void {
+    const ref = this.ref(t);
+    const entry = this.behaviors.get(b.id);
+    if (!entry) throw new Error(`behavior "${b.id}" was not passed to init`);
+
+    const params = { ...p };
+
+    validateParams(entry.fields, params);
+
+    this.queue.push(() => {
+      this.troupes.setBehavior(ref.index, entry, params, this.simTime, blendMs);
     });
   }
 
@@ -170,51 +223,46 @@ export class WebGPUEngine implements ParticleEngine {
 
   createFigure(): Promise<FigureH> { return notYet('createFigure'); }
   updateFigure(): void { notYet('updateFigure'); }
-  createTroupe(): TroupeH { return notYet('createTroupe'); }
-  destroyTroupe(): void { notYet('destroyTroupe'); }
-  recruit(_t: TroupeH, _n: number, _from: Source[]): void { notYet('recruit'); }
-  release(): void { notYet('release'); }
   assign(): void { notYet('assign'); }
 
-  setBehavior(_t: TroupeH, b: BehaviorH, p: Params = {}): void {
-    validateParams((b as unknown as BehaviorEntry).fields, p);
-    notYet('setBehavior');
+  private ref(t: TroupeH): TroupeRef {
+    const ref = t as unknown as TroupeRef;
+    if (ref.destroyed) {
+      throw new Error(`troupe ${ref.name ?? ref.index} was destroyed`);
+    }
+
+    return ref;
   }
 
-  private behavior(id: string): BehaviorEntry {
-    const entry = this.registry.get(id);
-    if (!entry) throw new Error(`unknown behavior "${id}"`);
-
-    return entry;
+  private origin(o: SpawnOrigin): Origin {
+    switch (o.at) {
+      case 'rect': return { kind: 'rect', ...o.rect };
+      case 'disc': return { kind: 'disc', cx: o.center[0], cy: o.center[1], r: o.radius };
+      case 'figure': return notYet('spawning at a figure');
+    }
   }
 
-  private ambientBounds(): [number, number, number, number] {
-    const [w, h] = this.view.size;
-    const m = AMBIENT_MARGIN * Math.max(w, h);
-
-    return [-m, -m, w + 2 * m, h + 2 * m];
-  }
-
-  private ambientParams(): Params {
-    return { bounds: this.ambientBounds() };
-  }
-
-  private spawn(f: Frame, troupe: number, n: number, origin: Origin): void {
+  /** Spawns up to n particles into free slots; returns how many. */
+  private spawn(f: Frame, troupe: number, n: number, origin: Origin): number {
     const plan = this.accounting.planSpawn(n, this.particles.highWater, this.particles.maxParticles);
-    if (plan.n === 0) return;
+    if (plan.n === 0) return 0;
 
     this.particles.reserve(plan.highWater, f.encoder);
     this.particles.highWater = plan.highWater;
 
     f.ops.push({ kind: 'spawn', troupe, n: plan.n, origin, behavior: this.troupes.behaviorOf(troupe) });
     this.accounting.spawned(troupe, plan.n);
+
+    return plan.n;
   }
 
-  /** Queues a move of n members of `from`, evenly by rank, to `to`. */
-  private transfer(f: Frame, from: number, to: number, n: number): void {
+  /** Moves up to n members of `from`, evenly by rank, to `to`; returns how many. */
+  private transfer(f: Frame, from: number, to: number, n: number): number {
     n = this.accounting.transferred(from, to, n, this.simTime);
-    if (n === 0) return;
+    if (n === 0) return 0;
 
     f.ops.push({ kind: 'transfer', from, to, n, behavior: this.troupes.behaviorOf(to) });
+
+    return n;
   }
 }
