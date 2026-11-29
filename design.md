@@ -61,7 +61,7 @@ Every method creates one of these, tells a troupe what to do with them, or moves
 ```ts
 interface ParticleEngine {
   // lifecycle, time, view
-  init(canvas: HTMLCanvasElement, opts: { initialCapacity: number; maxParticles: number }): Promise<void>;  // rejects without WebGPU
+  init(canvas: HTMLCanvasElement, opts: { maxParticles: number }): Promise<void>;  // rejects without WebGPU
   dispose(): void;
   frame(nowMs: number): void;
   setView(v: { size: Vec2; dpr: number; scroll: Vec2 }): void;
@@ -110,7 +110,7 @@ type Behavior = keyof BehaviorParams;
 
 | Method | What it does | Why it can't be folded into something else |
 | --- | --- | --- |
-| `init` / `dispose` | Get the GPU device (async, so it returns a promise; rejects without WebGPU); allocate the initial capacity; compile every behavior into the simulate shader | maxParticles is the hard cap that track budgets are checked against. Below it, capacity grows on demand. Behaviors are known up front because compiling is the expensive step, and paying it at load keeps the first run of a transition from stuttering |
+| `init` / `dispose` | Get the GPU device (async, so it returns a promise; rejects without WebGPU); allocate room for maxParticles; compile every behavior into the simulate shader | maxParticles is the hard cap that track budgets are checked against. Behaviors are known up front because compiling is the expensive step, and paying it at load keeps the first run of a transition from stuttering |
 | `frame` | Read back events, encode one frame, submit | The host owns the clock, so the director tick and the engine frame run in one requestAnimationFrame callback, in a fixed order. Tests can step time by hand |
 | `setView` | Viewport size, device pixel ratio, scroll | The engine never reads the DOM. The adapter pushes these in, and scroll keeps document-space targets aligned |
 | `createFigure` | Upload final density and color maps with their placement | Figures are the only kind of target. Stipples and text both go through it |
@@ -197,7 +197,7 @@ Each particle takes 52 bytes, split across three buffers so each pass binds only
 - **Target arena.** One growable buffer of targets, each a vec2 plus channel values. Each sampled figure occupies a range of it. Ranges are freed when no troupe references them.
 - **Figures.** For each figure: a density texture and channel textures. For each relaxing troupe: a jump-flooding site texture and centroid accumulators, three i32 per particle (Σx, Σy, Σw) in fixed point.
 
-**Capacity.** Buffers start at `initialCapacity` and double on demand, up to `maxParticles`. Growing allocates bigger buffers, copies the old contents on the GPU and rebuilds bind groups: a cost of one frame, rare by design. A free list hands out the lowest free index first, so live particles cluster at low indices. Simulate and render run only up to the high-water mark, through indirect arguments, so free capacity costs memory but no time.
+**Capacity.** Buffers are allocated once, for `maxParticles`: 44 B a particle, about 11 MB at 250k, so growing on demand isn't worth its machinery. A free list hands out the lowest free index first, so live particles cluster at low indices. Simulate and render run only up to the high-water mark, through indirect arguments, so free capacity costs memory but no time.
 
 **Particle states.** Free: alive flag clear, skipped by every pass. Member: in a troupe, running its behavior. Retiring: released, fading out in the internal slot, then free.
 
@@ -225,7 +225,7 @@ The overshoot parameter o ∈ \[0, 1\] caps the braking force for particles arri
 
 **Behaviors**
 
-The vocabulary is part of the contract: core declares each behavior's name and params, and every backend implements all of them. Adding one is an entry in core's `BehaviorParams`, a WGSL file and a param layout in the backend; the compiler checks that the layout covers exactly core's params. Besides the vocabulary, the engine has a fallback, −k·v, for a troupe with no behavior set and for retiring particles.
+The vocabulary is part of the contract: core declares each behavior's name and params, and every backend implements all of them. Adding one is an entry in core's `BehaviorParams`, a WGSL file, a dispatch case and a backend entry (defaults and packing); the compiler checks that the defaults and packing cover exactly core's params. Besides the vocabulary, the engine has a fallback, −k·v, for a troupe with no behavior set and for retiring particles.
 
 | Behavior | Acceleration | Typical use |
 | --- | --- | --- |
@@ -238,7 +238,7 @@ The vocabulary is part of the contract: core declares each behavior's name and p
 
 ## Behavior ABI (WebGPU backend)
 
-A backend detail, not part of the contract. In the WebGPU backend a behavior is one pure WGSL function in `shaders/behaviors/`. The backend generates everything around it: loading the particle, unpacking params, the dispatch switch, easing and integration.
+A backend detail, not part of the contract. In the WebGPU backend a behavior is a WGSL file in `shaders/behaviors/`: a params struct, a loader for it, and one pure function. The engine does everything around it: loading the particle, the dispatch switch, easing and integration.
 
 ```wgsl
 // Provided by the engine to every behavior.
@@ -284,9 +284,9 @@ fn orbit(p: Particle, ctx: Ctx, P: OrbitParams) -> Out {
 ```
 
 - **Pure.** A behavior declares no bindings, touches no storage and uses no atomics. It may call the ABI, `rand(seed)` / `hash`, `sample_figure(channel, pos)` (valid if `ctx.hasFigure`), and the shared helpers in `shaders/lib/` (curl noise, containment, …), which are compiled once for all behaviors.
-- **Params.** The backend's layout for each behavior generates its params struct (`orbit` → `OrbitParams`) and the loader that reads it from the troupe slot. Params pack into the slot's 64 floats in declaration order, with vec2 on 8-byte and vec4/color on 16-byte alignment. An `enum` is a u32 index into its list. A param left out takes its default. Params that arrive untyped (from JSON) are checked by name and shape in `setBehavior`.
+- **Params.** Written by hand on both sides, in the same order: `behaviors.ts` gives each behavior its defaults and a `pack` that lists param values as floats for the troupe slot's 64, and the WGSL loader (`orbit_params(t)`) reads them back into `OrbitParams`. A param left out takes its default. The compiler checks the TS side against core; keeping it in step with the loader is by eye, like every other struct shared between TS and WGSL. Codegen would only pay for itself with behaviors written by third parties, which the closed vocabulary rules out. Params that arrive untyped (from JSON) are validated by the director, at that boundary.
 - **Names.** The entry point is named after the behavior. All behaviors share one module, so their helper names must not collide.
-- **Codegen.** The simulate shader is the ABI, the helpers, every behavior, and a generated `switch` on behavior ID that loads params and calls the entry. It is built once, in `init`; a compile error fails `init`, like any other shader bug.
+- **Dispatch.** The simulate shader is the ABI, the helpers, every behavior, and a hand-written `switch` on behavior ID (matching `id` in `behaviors.ts`) that loads params and calls the entry. It is built once, in `init`; a compile error fails `init`, like any other shader bug.
 - **Kicks.** `explode` returns its Δv in `kick` when `ctx.firstStep` is true, then −k·v as `accel`, and writes color and size from its params.
 
 ## Frame pipeline
@@ -320,9 +320,9 @@ Events read back during one `frame` are delivered at the start of a later frame,
 `assign` gives every current member of a troupe one target from a figure. It sorts the members and the targets along the same curve and pairs them by rank. It never changes membership or behavior. Everything runs on the GPU, from live positions, so retargeting mid-flight is the normal case.
 
 1. **Membership comes first, in its own calls.** `recruit(t, n, from)` fills n from its source list in order. Whatever the list can't supply spawns into free slots anyway: at the list's last spawn origin, else in place on the figure of an assign queued in the same tick, else in a disc at the troupe's centroid. A recruit comes up short only at maxParticles, which track budgets prevent.
-   - From another troupe: if an `assign` for the same troupe is queued in the same tick, first take the source's members inside that figure's bounds expanded by 25%; then take the rest evenly by rank along the source's curve order. Recruits take on their new troupe's behavior, blended, and its appearance as they fly in.
+   - From another troupe: if an `assign` for the same troupe is queued in the same tick, first take the source's members inside that figure's bounds expanded by 25%; then take the rest as a random sample: the first by slot, since slot order is unrelated to position. Recruits take on their new troupe's behavior, blended, and its appearance as they fly in.
    - From a spawn origin: free slots activate at the origin (uniformly in a rect or disc, or in place at figure samples) at rest, and fade in from alpha 0. A spawn origin says only where a new particle appears; any initial velocity comes from the behavior, e.g. explode's first-step kick.
-   - `release(t, n)` fades out n members evenly by rank, so the remainder stays spatially uniform.
+   - `release(t, n)` fades out a random sample of n members, so the remainder stays spatially uniform.
 2. **Targets.** Importance-sample M points from the figure's density, where M is the troupe's current size: a prefix sum over rows, then over columns, then inverse-CDF lookup with stratified jitter. The samples already have about the right density, so relaxation only makes local corrections.
 3. **Keys.** Gather the troupe's members by stream-compacting particle indices on troupe slot. Quantize members and targets to 16 bits per axis over the bounding box of both together; they must share one quantization. The key is a 32-bit Hilbert index (default) or Morton index. An attribute key ranks by a channel value (e.g. luminance), so dark dots stay dark dots.
 4. **Sort.** LSD radix sort on (key, index) pairs, 4 bits per pass × 8 passes, run for both members and targets.

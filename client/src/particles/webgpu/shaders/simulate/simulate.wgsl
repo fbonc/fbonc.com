@@ -16,13 +16,12 @@ struct Frame {
 @group(0) @binding(3) var<storage, read_write> ctrl: array<Ctrl>;
 @group(0) @binding(4) var<storage, read> troupes: array<Troupe, 64>;
 
-// Parameter block access for generated loaders.
-fn prm(t: u32, i: u32) -> f32 {
-  return troupes[t].params[i >> 2u][i & 3u];
-}
-
-fn prm4(t: u32, i: u32) -> vec4f {
-  return troupes[t].params[i >> 2u];
+// Case ids match `id` in behaviors.ts.
+fn dispatch(b: u32, p: Particle, ctx: Ctx, t: u32) -> Out {
+  switch b {
+    case 0u: { return drift(p, ctx, drift_params(t)); }
+    default: { return behavior_fallback(p, ctx); }
+  }
 }
 
 fn srgb_to_linear(c: vec3f) -> vec3f {
@@ -86,13 +85,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let t = troupe_of(c);
   let troupe = troupes[t];
 
-  // Adopt the troupe's behavior lazily: a setBehavior after this particle's last switch.
-  var beh = c.beh & 0xffffu;
-  if (beh != troupe.behavior || troupe.switchTime > c.switchTime) {
-    beh = troupe.behavior;
-    c.switchTime = max(c.switchTime, troupe.switchTime);
-    flags |= F_KICK;
-  }
+  // A setBehavior since this particle joined counts as its switch too.
+  c.switchTime = max(c.switchTime, troupe.switchTime);
 
   var m = motion[i];
   let lk = look[i];
@@ -116,21 +110,14 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     let now = F.time + f32(step) * F.dt;
     ctx.time = now;
     ctx.sinceSwitch = max(now - c.switchTime, 0.0);
-    ctx.firstStep = (flags & F_KICK) != 0u;
     ctx.seed = hash(i ^ hash(F.seed + step));
 
-    let o = dispatch(beh, p, ctx, t);
+    let o = dispatch(troupe.behavior, p, ctx, t);
 
     // Ease from the last applied acceleration during the switch window.
     var a = o.accel;
     if (troupe.blendTau > 0.0 && ctx.sinceSwitch < 3.0 * troupe.blendTau) {
       a = mix(m.acc, o.accel, 1.0 - exp(-F.dt / troupe.blendTau));
-    }
-
-    // A kick is added outside the blend, so it lands whole.
-    if (ctx.firstStep) {
-      p.vel += o.kick;
-      flags &= ~F_KICK;
     }
 
     // Semi-implicit Euler.
@@ -175,7 +162,6 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
   look[i] = Look(pack4x8unorm(color), pack4x8unorm(colorT), pack2x16float(vec2f(size, sizeT)));
 
-  c.beh = (c.beh & 0xffff0000u) | beh;
   c.troupeFlags = pack_troupe_flags(t, flags);
   ctrl[i] = c;
 }
