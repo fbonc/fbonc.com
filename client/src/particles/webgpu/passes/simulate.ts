@@ -1,4 +1,3 @@
-import { BEHAVIORS, generateBehaviors } from '../behaviors';
 import { simulateSource } from '../shaders';
 import type { Particles } from '../state/particles';
 import type { Troupes } from '../state/troupes';
@@ -19,10 +18,8 @@ const RETIRE_TAU = 0.12;
 
 export class SimulatePass {
   private pipeline?: GPUComputePipeline;
-  private bindLayout: GPUBindGroupLayout;
   private pipelineLayout: GPUPipelineLayout;
-  private bindGroup?: GPUBindGroup;
-  private boundVersion = -1;
+  private bindGroup: GPUBindGroup;
 
   private frameBuf: GPUBuffer;
   private frameData = new ArrayBuffer(48);
@@ -30,7 +27,7 @@ export class SimulatePass {
   constructor(
     private device: GPUDevice,
     private particles: Particles,
-    private troupes: Troupes,
+    troupes: Troupes,
   ) {
     const storage = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
       binding,
@@ -38,7 +35,7 @@ export class SimulatePass {
       buffer: { type },
     });
 
-    this.bindLayout = device.createBindGroupLayout({
+    const bindLayout = device.createBindGroupLayout({
       label: 'simulate',
       entries: [
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
@@ -48,12 +45,24 @@ export class SimulatePass {
         storage(4, 'read-only-storage'),  // troupes
       ],
     });
-    this.pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [this.bindLayout] });
+    this.pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindLayout] });
 
     this.frameBuf = device.createBuffer({
       label: 'simulate frame',
       size: 48,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+
+    this.bindGroup = device.createBindGroup({
+      label: 'simulate',
+      layout: bindLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.frameBuf } },
+        { binding: 1, resource: { buffer: particles.motion } },
+        { binding: 2, resource: { buffer: particles.look } },
+        { binding: 3, resource: { buffer: particles.ctrl } },
+        { binding: 4, resource: { buffer: troupes.buffer } },
+      ],
     });
   }
 
@@ -86,7 +95,7 @@ export class SimulatePass {
 
     const pass = encoder.beginComputePass({ label: 'simulate' });
     pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, this.bind());
+    pass.setBindGroup(0, this.bindGroup);
     pass.dispatchWorkgroups(Math.ceil(this.particles.highWater / 256));
     pass.end();
   }
@@ -97,8 +106,7 @@ export class SimulatePass {
 
   /** Throws with the compiler's messages, so a broken shader fails init. */
   private async compile(): Promise<GPUShaderModule> {
-    const code = simulateSource(generateBehaviors(BEHAVIORS));
-    const module = this.device.createShaderModule({ label: 'simulate', code });
+    const module = this.device.createShaderModule({ label: 'simulate', code: simulateSource });
     const info = await module.getCompilationInfo();
 
     const errors = info.messages
@@ -110,26 +118,5 @@ export class SimulatePass {
     }
 
     return module;
-  }
-
-  private bind(): GPUBindGroup {
-    if (this.bindGroup && this.boundVersion === this.particles.version) {
-      return this.bindGroup;
-    }
-
-    this.bindGroup = this.device.createBindGroup({
-      label: 'simulate',
-      layout: this.bindLayout,
-      entries: [
-        { binding: 0, resource: { buffer: this.frameBuf } },
-        { binding: 1, resource: { buffer: this.particles.motion } },
-        { binding: 2, resource: { buffer: this.particles.look } },
-        { binding: 3, resource: { buffer: this.particles.ctrl } },
-        { binding: 4, resource: { buffer: this.troupes.buffer } },
-      ],
-    });
-    this.boundVersion = this.particles.version;
-
-    return this.bindGroup;
   }
 }

@@ -1,13 +1,12 @@
-import { packParams, type BehaviorEntry } from '../behaviors';
-
 export const TROUPE_COUNT = 64;
 export const TROUPE_RETIRE = 63;
 
-/** Not a registered behavior, so dispatch runs the fallback. Matches `NO_BEHAVIOR` in shaders/common.wgsl. */
+/** No dispatch case, so the fallback runs. Matches `NO_BEHAVIOR` in shaders/common.wgsl. */
 export const NO_BEHAVIOR = 0xffff;
 
-const ENTRY_WORDS = 80;
-const PARAMS_AT = 16;
+const ENTRY_WORDS = 68;
+const PARAMS_AT = 4;
+const PARAM_FLOATS = 64;
 
 // Layout matches `Troupe` in shaders/common.wgsl.
 const H_BEHAVIOR = 0;
@@ -60,20 +59,17 @@ export class Troupes {
     this.dirty = true;
   }
 
-  setBehavior(troupe: number, entry: BehaviorEntry, params: object, time: number, blendMs: number): void {
+  setBehavior(troupe: number, behavior: number, params: number[], time: number, blendMs: number): void {
     const w = troupe * ENTRY_WORDS;
 
-    this.u32[w + H_BEHAVIOR] = entry.index;
+    this.u32[w + H_BEHAVIOR] = behavior;
     this.f32[w + H_SWITCH_TIME] = time;
     // a = mix(a_last, a_new, 1 − e^(−dt/τ)) is ~95% of the way after 3τ.
     this.f32[w + H_BLEND_TAU] = blendMs / 3000;
-    packParams(entry.fields, params, this.f32, this.u32, w + PARAMS_AT);
+    this.f32.fill(0, w + PARAMS_AT, w + PARAMS_AT + PARAM_FLOATS);
+    this.f32.set(params, w + PARAMS_AT);
 
     this.dirty = true;
-  }
-
-  behaviorOf(troupe: number): number {
-    return this.u32[troupe * ENTRY_WORDS + H_BEHAVIOR];
   }
 
   upload(queue: GPUQueue): void {

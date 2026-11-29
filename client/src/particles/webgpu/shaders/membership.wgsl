@@ -7,10 +7,6 @@ struct Op {
   hw: u32,
   seed: u32,
   time: f32,
-  behavior: u32,
-  _p0: u32,
-  _p1: u32,
-  _p2: u32,
   geo: vec4f,          // rect: x, y, w, h · disc: cx, cy, r, _
 }
 
@@ -21,14 +17,13 @@ const ORIGIN_RECT: u32 = 0u;
 const ORIGIN_DISC: u32 = 1u;
 
 const BLOCK: u32 = 256u;
-const MAX_BLOCKS: u32 = 1024u;
 
 @group(0) @binding(0) var<uniform> op: Op;
 @group(0) @binding(1) var<storage, read_write> motion: array<Motion>;
 @group(0) @binding(2) var<storage, read_write> look: array<Look>;
 @group(0) @binding(3) var<storage, read_write> ctrl: array<Ctrl>;
 @group(0) @binding(4) var<storage, read_write> prefix: array<u32>;
-@group(0) @binding(5) var<storage, read_write> blocks: array<u32>;   // MAX_BLOCKS offsets + total
+@group(0) @binding(5) var<storage, read_write> blocks: array<u32>;   // per-block offsets
 
 var<workgroup> sh: array<u32, BLOCK>;
 
@@ -112,17 +107,6 @@ fn scan_blocks(@builtin(local_invocation_index) li: u32) {
       blocks[j] = base + local[k];
     }
   }
-
-  if (li == BLOCK - 1u) {
-    blocks[MAX_BLOCKS] = sh[li];
-  }
-}
-
-// (a · b) mod m without overflow for a, b, m < 2^18.
-fn mulmod(a: u32, b: u32, m: u32) -> u32 {
-  let hi = ((a >> 9u) * b) % m;
-
-  return (hi * 512u + (a & 511u) * b) % m;
 }
 
 fn spawn_position(i: u32) -> vec2f {
@@ -149,16 +133,11 @@ fn spawn(i: u32) {
     pack2x16float(vec2f(0.0, 2.0)),
   );
 
-  ctrl[i] = Ctrl(op.behavior, op.time, pack_troupe_flags(op.toTroupe, F_ALIVE | F_KICK | F_SNAP), NO_TARGET);
+  ctrl[i] = Ctrl(op.time, pack_troupe_flags(op.toTroupe, F_ALIVE | F_SNAP));
 }
 
 fn transfer(i: u32) {
-  var c = ctrl[i];
-  c.troupeFlags = pack_troupe_flags(op.toTroupe, (flags_of(c) | F_KICK) & ~F_ARRIVED);
-  c.beh = (c.beh & 0xffff0000u) | op.behavior;
-  c.switchTime = op.time;
-  c.tgt = NO_TARGET;
-  ctrl[i] = c;
+  ctrl[i] = Ctrl(op.time, pack_troupe_flags(op.toTroupe, flags_of(ctrl[i])));
 
   // Retiring: keep the current color, fade alpha to zero.
   if (op.toTroupe == TROUPE_RETIRE) {
@@ -175,19 +154,14 @@ fn apply(@builtin(global_invocation_id) gid: vec3u, @builtin(workgroup_id) wid: 
     return;
   }
 
-  let rank = prefix[i] + blocks[wid.x];
-  let total = blocks[MAX_BLOCKS];
-
-  if (op.mode == MODE_SPAWN) {
-    if (rank < op.n) {
-      spawn(i);
-    }
+  // The first n selected. Slot order is unrelated to position, so they're a random sample.
+  if (prefix[i] + blocks[wid.x] >= op.n) {
     return;
   }
 
-  // Pick rank r iff floor((r+1)·n/total) > floor(r·n/total), i.e. n evenly spaced ranks.
-  let n = min(op.n, total);
-  if (n > 0u && mulmod(rank, n, total) + n >= total) {
+  if (op.mode == MODE_SPAWN) {
+    spawn(i);
+  } else {
     transfer(i);
   }
 }

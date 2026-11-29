@@ -1,4 +1,4 @@
-import type { Color } from './math';
+import type { Color } from './engine';
 
 /** Every behavior a troupe can run, with its params. Every backend implements all of them. */
 export type BehaviorParams = {

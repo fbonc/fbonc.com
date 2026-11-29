@@ -1,37 +1,27 @@
 import type {
   Behavior,
   BehaviorParams,
-  EngineEvents,
   EngineOptions,
-  FigureH,
   ParticleEngine,
   Source,
   SpawnOrigin,
   TroupeH,
   View,
 } from '../core';
-import { behaviorEntry, validateParams } from './behaviors';
+import { packBehavior } from './behaviors';
 import { Accounting } from './engine/accounting';
 import { STEP, StepClock } from './engine/clock';
 import { acquireGpu, type Gpu } from './engine/device';
-import { Emitter } from './engine/emitter';
 import { MembershipPass, type MemberOp, type Origin } from './passes/membership';
 import { RenderPass } from './passes/render';
 import { SimulatePass } from './passes/simulate';
 import { Particles } from './state/particles';
 import { TROUPE_COUNT, TROUPE_RETIRE, Troupes } from './state/troupes';
 
-type Frame = { encoder: GPUCommandEncoder; ops: MemberOp[] };
-type Command = (f: Frame) => void;
-
 /** What a TroupeH points at. */
 type TroupeRef = { index: number; name?: string; destroyed: boolean };
 
 type RecruitSource = { troupe: TroupeRef } | { origin: Origin };
-
-function notYet(method: string): never {
-  throw new Error(`${method} is not implemented yet`);
-}
 
 function checkCount(n: number): void {
   if (!Number.isInteger(n) || n < 0) {
@@ -49,12 +39,13 @@ export class WebGPUEngine implements ParticleEngine {
   private simulatePass!: SimulatePass;
   private renderPass!: RenderPass;
 
-  private events = new Emitter<EngineEvents>();
   private clock = new StepClock();
   private accounting = new Accounting();
 
-  private queue: Command[] = [];
-  private view: View = { size: [1, 1], dpr: 1, scroll: [0, 0] };
+  /** Sent to the GPU, in call order, at the next frame. */
+  private ops: MemberOp[] = [];
+
+  private view: View = { size: [1, 1], dpr: 1 };
   private simTime = 0;
   private frameIndex = 0;
 
@@ -64,7 +55,7 @@ export class WebGPUEngine implements ParticleEngine {
 
     const { device, format } = this.gpu;
 
-    this.particles = new Particles(device, opts.initialCapacity, opts.maxParticles);
+    this.particles = new Particles(device, opts.maxParticles);
     this.troupes = new Troupes(device);
     this.membershipPass = new MembershipPass(device, this.particles);
     this.simulatePass = new SimulatePass(device, this.particles, this.troupes);
@@ -84,7 +75,6 @@ export class WebGPUEngine implements ParticleEngine {
     this.gpu.device.destroy();
 
     this.gpu = undefined;
-    this.events.clear();
   }
 
   frame(nowMs: number): void {
@@ -92,20 +82,15 @@ export class WebGPUEngine implements ParticleEngine {
 
     const { device, context } = this.gpu;
     const steps = this.clock.advance(nowMs);
-    const frame: Frame = { encoder: device.createCommandEncoder({ label: 'frame' }), ops: [] };
-
-    this.accounting.freeRetired(this.simTime);
-    for (const cmd of this.queue.splice(0)) {
-      cmd(frame);
-    }
-    this.troupes.upload(device.queue);
-
+    const encoder = device.createCommandEncoder({ label: 'frame' });
     const seed = Math.imul(++this.frameIndex, 0x9e3779b9) >>> 0;
     const canvas = this.canvas!;
 
-    this.membershipPass.encode(frame.encoder, frame.ops, this.simTime, seed);
-    this.simulatePass.encode(frame.encoder, { time: this.simTime, dt: STEP, steps, seed, view: this.view.size });
-    this.renderPass.encode(frame.encoder, context.getCurrentTexture().createView(), {
+    this.troupes.upload(device.queue);
+
+    this.membershipPass.encode(encoder, this.ops.splice(0), this.simTime, seed);
+    this.simulatePass.encode(encoder, { time: this.simTime, dt: STEP, steps, seed, view: this.view.size });
+    this.renderPass.encode(encoder, context.getCurrentTexture().createView(), {
       cssWidth: this.view.size[0],
       cssHeight: this.view.size[1],
       pxWidth: canvas.width,
@@ -113,13 +98,13 @@ export class WebGPUEngine implements ParticleEngine {
       dpr: this.view.dpr,
     });
 
-    device.queue.submit([frame.encoder.finish()]);
-    this.particles.collect();
+    device.queue.submit([encoder.finish()]);
     this.simTime += steps * STEP;
+    this.accounting.freeRetired(this.simTime);
   }
 
   setView(v: View): void {
-    this.view = { size: [...v.size], dpr: v.dpr, scroll: [...v.scroll] };
+    this.view = { size: [...v.size], dpr: v.dpr };
 
     if (this.canvas) {
       this.canvas.width = Math.max(1, Math.round(v.size[0] * v.dpr));
@@ -135,7 +120,7 @@ export class WebGPUEngine implements ParticleEngine {
       throw new RangeError(`all ${TROUPE_COUNT - 1} troupes are in use`);
     }
 
-    this.queue.push(() => this.troupes.clear(index, this.simTime));
+    this.troupes.clear(index, this.simTime);
 
     const ref: TroupeRef = { index, name, destroyed: false };
 
@@ -146,10 +131,8 @@ export class WebGPUEngine implements ParticleEngine {
     const ref = this.ref(t);
     ref.destroyed = true;
 
-    this.queue.push((f) => {
-      this.transfer(f, ref.index, TROUPE_RETIRE, this.accounting.membersOf(ref.index));
-      this.troupes.unclaim(ref.index);
-    });
+    this.transfer(ref.index, TROUPE_RETIRE, this.accounting.membersOf(ref.index));
+    this.troupes.unclaim(ref.index);
   }
 
   recruit(t: TroupeH, n: number, from: Source[]): void {
@@ -170,21 +153,19 @@ export class WebGPUEngine implements ParticleEngine {
       if ('origin' in s) lastOrigin = s.origin;
     }
 
-    this.queue.push((f) => {
-      let left = n;
+    let left = n;
 
-      for (const s of sources) {
-        if (left === 0) return;
+    for (const s of sources) {
+      if (left === 0) return;
 
-        left -= 'origin' in s
-          ? this.spawn(f, to.index, left, s.origin)
-          : this.transfer(f, s.troupe.index, to.index, left);
-      }
+      left -= 'origin' in s
+        ? this.spawn(to.index, left, s.origin)
+        : this.transfer(s.troupe.index, to.index, left);
+    }
 
-      if (left > 0 && lastOrigin) {
-        this.spawn(f, to.index, left, lastOrigin);
-      }
-    });
+    if (left > 0 && lastOrigin) {
+      this.spawn(to.index, left, lastOrigin);
+    }
   }
 
   release(t: TroupeH, n?: number): void {
@@ -192,32 +173,15 @@ export class WebGPUEngine implements ParticleEngine {
 
     const ref = this.ref(t);
 
-    this.queue.push((f) => {
-      this.transfer(f, ref.index, TROUPE_RETIRE, n ?? this.accounting.membersOf(ref.index));
-    });
+    this.transfer(ref.index, TROUPE_RETIRE, n ?? this.accounting.membersOf(ref.index));
   }
 
   setBehavior<B extends Behavior>(t: TroupeH, b: B, p?: BehaviorParams[B], blendMs = 0): void {
     const ref = this.ref(t);
-    const entry = behaviorEntry(b);
-    if (!entry) throw new Error(`unknown behavior "${b}"`);
+    const { id, values } = packBehavior(b, p);
 
-    const params = { ...p };
-
-    validateParams(entry.fields, params);
-
-    this.queue.push(() => {
-      this.troupes.setBehavior(ref.index, entry, params, this.simTime, blendMs);
-    });
+    this.troupes.setBehavior(ref.index, id, values, this.simTime, blendMs);
   }
-
-  on<K extends keyof EngineEvents>(event: K, cb: EngineEvents[K]) {
-    return this.events.on(event, cb);
-  }
-
-  createFigure(): Promise<FigureH> { return notYet('createFigure'); }
-  updateFigure(): void { notYet('updateFigure'); }
-  assign(): void { notYet('assign'); }
 
   private ref(t: TroupeH): TroupeRef {
     const ref = t as unknown as TroupeRef;
@@ -232,30 +196,27 @@ export class WebGPUEngine implements ParticleEngine {
     switch (o.at) {
       case 'rect': return { kind: 'rect', ...o.rect };
       case 'disc': return { kind: 'disc', cx: o.center[0], cy: o.center[1], r: o.radius };
-      case 'figure': return notYet('spawning at a figure');
     }
   }
 
   /** Spawns up to n particles into free slots; returns how many. */
-  private spawn(f: Frame, troupe: number, n: number, origin: Origin): number {
+  private spawn(troupe: number, n: number, origin: Origin): number {
     const plan = this.accounting.planSpawn(n, this.particles.highWater, this.particles.maxParticles);
     if (plan.n === 0) return 0;
 
-    this.particles.reserve(plan.highWater, f.encoder);
     this.particles.highWater = plan.highWater;
-
-    f.ops.push({ kind: 'spawn', troupe, n: plan.n, origin, behavior: this.troupes.behaviorOf(troupe) });
+    this.ops.push({ kind: 'spawn', troupe, n: plan.n, origin });
     this.accounting.spawned(troupe, plan.n);
 
     return plan.n;
   }
 
-  /** Moves up to n members of `from`, evenly by rank, to `to`; returns how many. */
-  private transfer(f: Frame, from: number, to: number, n: number): number {
+  /** Moves up to n members of `from` to `to`; returns how many. */
+  private transfer(from: number, to: number, n: number): number {
     n = this.accounting.transferred(from, to, n, this.simTime);
     if (n === 0) return 0;
 
-    f.ops.push({ kind: 'transfer', from, to, n, behavior: this.troupes.behaviorOf(to) });
+    this.ops.push({ kind: 'transfer', from, to, n });
 
     return n;
   }

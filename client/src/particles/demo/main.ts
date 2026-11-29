@@ -9,7 +9,7 @@ const canvas = document.querySelector<HTMLCanvasElement>('#webgpu')!;
 const engine = createWebGPUEngine();
 
 try {
-  await engine.init(canvas, { initialCapacity: 4096, maxParticles: 250_000 });
+  await engine.init(canvas, { maxParticles: 250_000 });
 } catch (err) {
   console.warn('particle engine unavailable; showing static page', err);
   throw err;
@@ -18,7 +18,6 @@ try {
 const pushView = () => engine.setView({
   size: [innerWidth, innerHeight],
   dpr: Math.min(devicePixelRatio, 2),
-  scroll: [scrollX, scrollY],
 });
 
 addEventListener('resize', pushView);

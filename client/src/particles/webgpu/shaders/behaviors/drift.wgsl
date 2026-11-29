@@ -1,3 +1,21 @@
+// Fields as in core's BehaviorParams.
+struct DriftParams {
+  speed: f32,
+  scale: f32,
+  evolve: f32,
+  k: f32,
+  color: vec4f,
+  size: f32,
+  margin: f32,
+}
+
+// Reads what `pack` in behaviors.ts writes, in the same order.
+fn drift_params(t: u32) -> DriftParams {
+  let b = troupes[t].params;
+
+  return DriftParams(b[0].x, b[0].y, b[0].z, b[0].w, b[1], b[2].x, b[2].y);
+}
+
 fn drift(p: Particle, ctx: Ctx, P: DriftParams) -> Out {
   var o = out_default();
 

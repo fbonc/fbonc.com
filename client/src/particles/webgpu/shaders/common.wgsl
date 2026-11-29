@@ -12,25 +12,18 @@ struct Look {
   size: u32,           // pack2x16float(current, target), CSS px diameter
 }
 
-// Control buffer, 16 B.
+// Control buffer, 8 B.
 struct Ctrl {
-  beh: u32,            // behavior id (lo 16), spare (hi 16)
   switchTime: f32,     // sim seconds of this particle's last behavior switch
   troupeFlags: u32,    // troupe (lo 16), flags (hi 16)
-  tgt: u32,            // target index, or NO_TARGET
 }
 
-// One entry per troupe, 320 B: a 16-word header plus the 64-float parameter block.
+// One entry per troupe, 272 B: a 4-word header plus the 64-float parameter block.
 struct Troupe {
   behavior: u32,
   switchTime: f32,
   blendTau: f32,       // seconds; 0 = no blending
-  flags: u32,
-  targetBase: u32,
-  targetCount: u32,
-  figure: u32,
-  members: u32,
-  _reserved: array<vec4u, 2>,
+  _pad: u32,
   params: array<vec4f, 16>,
 }
 
@@ -39,11 +32,7 @@ const TROUPE_RETIRE: u32 = 63u;  // fading out, then free
 const NO_BEHAVIOR: u32 = 0xffffu;
 
 const F_ALIVE: u32 = 1u;
-const F_ARRIVED: u32 = 2u;
-const F_KICK: u32 = 4u;        // the next substep is this particle's first under its behavior
-const F_SNAP: u32 = 8u;        // just spawned: take target rgb and size outright, fade alpha in
-
-const NO_TARGET: u32 = 0xffffffffu;
+const F_SNAP: u32 = 2u;        // just spawned: take target rgb and size outright, fade alpha in
 
 fn troupe_of(c: Ctrl) -> u32 {
   return c.troupeFlags & 0xffffu;

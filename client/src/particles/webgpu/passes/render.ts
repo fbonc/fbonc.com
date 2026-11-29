@@ -18,8 +18,7 @@ const PREMULTIPLIED: GPUBlendComponent = {
 export class RenderPass {
   private pipeline: GPURenderPipeline;
   private viewBuf: GPUBuffer;
-  private bindGroup?: GPUBindGroup;
-  private boundVersion = -1;
+  private bindGroup: GPUBindGroup;
 
   constructor(private device: GPUDevice, format: GPUTextureFormat, private particles: Particles) {
     const module = device.createShaderModule({ label: 'render', code: renderSource });
@@ -41,6 +40,17 @@ export class RenderPass {
       size: 32,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
+
+    this.bindGroup = device.createBindGroup({
+      label: 'render',
+      layout: this.pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.viewBuf } },
+        { binding: 1, resource: { buffer: particles.motion } },
+        { binding: 2, resource: { buffer: particles.look } },
+        { binding: 3, resource: { buffer: particles.ctrl } },
+      ],
+    });
   }
 
   encode(encoder: GPUCommandEncoder, target: GPUTextureView, view: RenderView): void {
@@ -58,7 +68,7 @@ export class RenderPass {
 
     if (this.particles.highWater > 0) {
       pass.setPipeline(this.pipeline);
-      pass.setBindGroup(0, this.bind());
+      pass.setBindGroup(0, this.bindGroup);
       pass.draw(6, this.particles.highWater);
     }
 
@@ -67,25 +77,5 @@ export class RenderPass {
 
   destroy(): void {
     this.viewBuf.destroy();
-  }
-
-  private bind(): GPUBindGroup {
-    if (this.bindGroup && this.boundVersion === this.particles.version) {
-      return this.bindGroup;
-    }
-
-    this.bindGroup = this.device.createBindGroup({
-      label: 'render',
-      layout: this.pipeline.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: this.viewBuf } },
-        { binding: 1, resource: { buffer: this.particles.motion } },
-        { binding: 2, resource: { buffer: this.particles.look } },
-        { binding: 3, resource: { buffer: this.particles.ctrl } },
-      ],
-    });
-    this.boundVersion = this.particles.version;
-
-    return this.bindGroup;
   }
 }
