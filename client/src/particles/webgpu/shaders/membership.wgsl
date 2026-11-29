@@ -1,10 +1,3 @@
-// Membership ops over the pool, one op per uniform entry (dynamic offset).
-//
-// Each op is three dispatches: an ordered scan of the selected particles (local, then blocks),
-// then `apply`, which acts on particles by their rank among the selection.
-//   SPAWN:    selection = dormant particles below the high-water mark; the n lowest activate.
-//   TRANSFER: selection = members of `fromTroupe`; n of them, evenly by rank, move to `toTroupe`.
-
 struct Op {
   mode: u32,
   fromTroupe: u32,
@@ -53,8 +46,6 @@ fn selected(i: u32) -> bool {
 
   return alive && troupe_of(c) == op.fromTroupe;
 }
-
-// ---- ordered scan
 
 // Inclusive Hillis–Steele scan of sh[0..BLOCK).
 fn scan_shared(li: u32) {
@@ -126,8 +117,6 @@ fn scan_blocks(@builtin(local_invocation_index) li: u32) {
     blocks[MAX_BLOCKS] = sh[li];
   }
 }
-
-// ---- apply
 
 // (a · b) mod m without overflow for a, b, m < 2^18.
 fn mulmod(a: u32, b: u32, m: u32) -> u32 {

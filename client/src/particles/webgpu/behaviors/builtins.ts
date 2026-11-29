@@ -1,5 +1,3 @@
-// Built-in behaviors. They go through the same registry and codegen as custom ones.
-
 import type { BehaviorDef } from '../../core';
 import { builtinBehaviorSources as sources } from '../shaders';
 

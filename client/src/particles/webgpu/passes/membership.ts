@@ -1,8 +1,3 @@
-// Membership pass: spawns dormant particles into a troupe, and moves members between troupes
-// (including to TROUPE_RETIRE, which fades them out to dormant).
-//
-// Which particles is decided on the GPU from live state; the CPU only knows counts.
-
 import { membershipSource } from '../shaders';
 import type { Particles } from '../state/particles';
 
@@ -93,7 +88,6 @@ export class MembershipPass {
     const blocks = Math.ceil(this.particles.highWater / 256);
     const pass = encoder.beginComputePass({ label: 'membership' });
 
-    // Each op: ordered scan of its selection, then apply by rank.
     ops.forEach((_, k) => {
       pass.setBindGroup(0, bindGroup, [k * OP_STRIDE]);
 
@@ -116,7 +110,7 @@ export class MembershipPass {
     this.prefix?.destroy();
   }
 
-  /** Writes every op into its uniform entry, laid out as `Op` in shaders/membership.wgsl. */
+  /** Laid out as `Op` in shaders/membership.wgsl. */
   private writeOps(ops: readonly MemberOp[], time: number, seed: number): void {
     const bytes = ops.length * OP_STRIDE;
     if (bytes > this.staging.byteLength) {
@@ -161,7 +155,6 @@ export class MembershipPass {
       return this.bindGroup;
     }
 
-    // The prefix buffer tracks particle capacity.
     this.prefix?.destroy();
     this.prefix = this.device.createBuffer({
       label: 'membership prefix',

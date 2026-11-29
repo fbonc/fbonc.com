@@ -1,6 +1,3 @@
-// CPU-side particle accounting. The GPU decides *which* particles join, leave or spawn;
-// the CPU tracks *how many*, so it can size the high-water mark and clamp requests.
-
 import { TROUPE_COUNT, TROUPE_RETIRE } from '../state/troupes';
 
 /** Retiring particles fade out well within this; only then is their index counted free. */
@@ -53,7 +50,6 @@ export class Accounting {
     return n;
   }
 
-  /** Counts retirees whose fade has finished as free again. */
   freeRetired(now: number): void {
     while (this.pendingFree.length && this.pendingFree[0].at <= now) {
       this.alive -= this.pendingFree.shift()!.n;

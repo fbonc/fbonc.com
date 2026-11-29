@@ -1,7 +1,3 @@
-// Behavior ABI codegen templates. Not WGSL on its own: each `//! template: <name>` section is a
-// fragment; `{{key}}` holes take names and numbers only. The TS side picks sections and fills holes.
-// Loaders read the troupe's parameter block through `prm` / `prm4`, defined in simulate.wgsl.
-
 //! template: params
 struct {{struct}} {
 {{members}}

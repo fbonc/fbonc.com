@@ -1,10 +1,3 @@
-// WebGPUEngine: implements ParticleEngine from core/.
-//
-// Every method except `frame` only queues a command. `frame` applies the queued commands in order,
-// then encodes the passes (membership → simulate → render) into one command buffer and submits it.
-//
-// Private helpers live in engine/; GPU data in state/; GPU passes in passes/.
-
 import type {
   BehaviorDef,
   BehaviorH,
@@ -62,8 +55,6 @@ export class WebGPUEngine implements ParticleEngine {
   private frameIndex = 0;
   private rebuildQueued = false;
 
-  // ---- lifecycle, time, view
-
   async init(canvas: HTMLCanvasElement, opts: EngineOptions): Promise<void> {
     this.gpu = await acquireGpu(canvas);
     this.canvas = canvas;
@@ -107,14 +98,12 @@ export class WebGPUEngine implements ParticleEngine {
     const steps = this.clock.advance(nowMs);
     const frame: Frame = { encoder: device.createCommandEncoder({ label: 'frame' }), ops: [] };
 
-    // Apply queued commands, then upload the troupe table they changed.
     this.accounting.freeRetired(this.simTime);
     for (const cmd of this.queue.splice(0)) {
       cmd(frame);
     }
     this.troupes.upload(device.queue);
 
-    // Encode the passes.
     const seed = Math.imul(++this.frameIndex, 0x9e3779b9) >>> 0;
     const canvas = this.canvas!;
 
@@ -141,13 +130,10 @@ export class WebGPUEngine implements ParticleEngine {
       this.canvas.height = Math.max(1, Math.round(v.size[1] * v.dpr));
     }
 
-    // Ambient bounds follow the viewport.
     this.queue.push(() => {
       this.troupes.setBehavior(TROUPE_AMBIENT, this.behavior('drift'), this.ambientParams(), this.simTime, 0);
     });
   }
-
-  // ---- nouns and pool policy
 
   registerBehavior(def: BehaviorDef): BehaviorH {
     const entry = this.registry.register(def);
@@ -178,13 +164,9 @@ export class WebGPUEngine implements ParticleEngine {
     });
   }
 
-  // ---- information flowing up
-
   on<K extends keyof EngineEvents>(event: K, cb: EngineEvents[K]) {
     return this.events.on(event, cb);
   }
-
-  // ---- later increments
 
   createFigure(): Promise<FigureH> { return notYet('createFigure'); }
   updateFigure(): void { notYet('updateFigure'); }
@@ -198,8 +180,6 @@ export class WebGPUEngine implements ParticleEngine {
     validateParams((b as unknown as BehaviorEntry).fields, p);
     notYet('setBehavior');
   }
-
-  // ---- internals
 
   private behavior(id: string): BehaviorEntry {
     const entry = this.registry.get(id);
@@ -219,7 +199,6 @@ export class WebGPUEngine implements ParticleEngine {
     return { bounds: this.ambientBounds() };
   }
 
-  /** Queues a spawn of up to n dormant particles into `troupe`. */
   private spawn(f: Frame, troupe: number, n: number, origin: Origin): void {
     const plan = this.accounting.planSpawn(n, this.particles.highWater, this.particles.maxParticles);
     if (plan.n === 0) return;

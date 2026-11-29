@@ -1,5 +1,3 @@
-// Render pass: draws every live particle as an SDF circle, one instanced draw over [0, highWater).
-
 import { renderSource } from '../shaders';
 import type { Particles } from '../state/particles';
 

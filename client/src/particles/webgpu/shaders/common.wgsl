@@ -1,8 +1,3 @@
-// Shared prelude: particle storage layout (52 B per particle across three buffers),
-// the troupe table, flags and hashing. Prepended to every shader.
-
-// ---- particle buffers
-
 // Motion buffer, 24 B.
 struct Motion {
   pos: vec2f,          // viewport CSS px
@@ -25,8 +20,6 @@ struct Ctrl {
   tgt: u32,            // target index, or NO_TARGET
 }
 
-// ---- troupe table
-
 // One entry per troupe, 320 B: a 16-word header plus the 64-float parameter block.
 struct Troupe {
   behavior: u32,
@@ -43,8 +36,6 @@ struct Troupe {
 
 const TROUPE_AMBIENT: u32 = 0u;
 const TROUPE_RETIRE: u32 = 63u;  // fading to dormant
-
-// ---- flags
 
 const F_ALIVE: u32 = 1u;
 const F_ARRIVED: u32 = 2u;
@@ -64,8 +55,6 @@ fn flags_of(c: Ctrl) -> u32 {
 fn pack_troupe_flags(troupe: u32, flags: u32) -> u32 {
   return (troupe & 0xffffu) | (flags << 16u);
 }
-
-// ---- hashing
 
 // PCG hash.
 fn hash(v: u32) -> u32 {

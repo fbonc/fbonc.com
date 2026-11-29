@@ -1,12 +1,9 @@
-// Acquires the GPU device and canvas context.
-
 export interface Gpu {
   device: GPUDevice;
   context: GPUCanvasContext;
   format: GPUTextureFormat;
 }
 
-/** Rejects when WebGPU, an adapter or a canvas context is unavailable. */
 export async function acquireGpu(canvas: HTMLCanvasElement): Promise<Gpu> {
   if (!navigator.gpu) throw new Error('WebGPU is unavailable');
 

@@ -1,17 +1,9 @@
-// The behavior library and ABI. Every behavior, built-in or registered, is written against this.
-// `rand(seed)` comes from common.wgsl. Behavior bodies live beside this file;
-// codegen.tmpl.wgsl wraps them.
-//
-// Note: the design names the target field `target`, which WGSL reserves, so it is `tgt`.
-
-// ---- ABI
-
 struct Particle {
   pos: vec2f,          // viewport CSS px
   vel: vec2f,          // px/s
   color: vec4f,        // current appearance
   size: f32,
-  tgt: vec2f,          // assigned target, viewport px; valid if ctx.hasTarget
+  tgt: vec2f,          // assigned target (`target` is reserved), viewport px; valid if ctx.hasTarget
   centroid: vec2f,     // live Voronoi centroid; valid if ctx.hasCentroid
   index: u32,
 }
@@ -51,13 +43,9 @@ fn behavior_fallback(p: Particle, ctx: Ctx) -> Out {
   return o;
 }
 
-// ---- random
-
 fn rand2(seed: u32) -> vec2f {
   return vec2f(rand(seed), rand(hash(seed ^ 0x9e3779b9u)));
 }
-
-// ---- noise
 
 fn noise_grad(cell: vec2f) -> vec2f {
   let h = hash((bitcast<u32>(i32(cell.x)) * 73856093u) ^ hash(bitcast<u32>(i32(cell.y))));
@@ -92,8 +80,6 @@ fn curl_noise(pos: vec2f, time: f32) -> vec2f {
 
   return vec2f(dy, -dx) / (2.0 * e);
 }
-
-// ---- building blocks shared by built-ins and available to custom behaviors
 
 fn drag_accel(vel: vec2f, k: f32) -> vec2f {
   return -vel * k;

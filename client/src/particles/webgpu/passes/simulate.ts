@@ -1,8 +1,3 @@
-// Simulate pass: moves every live particle by its troupe's behavior.
-//
-// The shader is an uber-shader built from every registered behavior. Rebuilding is async;
-// the previous pipeline keeps running until the new one is ready.
-
 import { BehaviorRegistry, generateBehaviors, type BehaviorEntry } from '../behaviors';
 import { simulateSource } from '../shaders';
 import type { Particles } from '../state/particles';

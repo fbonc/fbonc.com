@@ -1,6 +1,3 @@
-// Render: instanced quads with vertex pulling; SDF circles, premultiplied alpha.
-// Device pixel ratio is applied only here.
-
 struct View {
   css: vec2f,          // viewport, CSS px
   px: vec2f,           // canvas, device px

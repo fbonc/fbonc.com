@@ -1,6 +1,4 @@
-// The particle buffers: motion, appearance and control, split by who reads them.
-// Layouts match `Motion`, `Look` and `Ctrl` in shaders/common.wgsl. Grown by doubling on demand.
-
+// Layouts match `Motion`, `Look` and `Ctrl` in shaders/common.wgsl.
 export const MOTION_STRIDE = 24;
 export const LOOK_STRIDE = 12;
 export const CTRL_STRIDE = 16;
@@ -13,7 +11,6 @@ const USAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.
 export class Particles {
   capacity: number;
 
-  /** Passes run over [0, highWater). */
   highWater = 0;
 
   /** Bumped whenever the buffers are replaced, so passes rebuild their bind groups. */
@@ -34,7 +31,6 @@ export class Particles {
     this.allocate(this.capacity);
   }
 
-  /** Ensures room for `count` particles. Growth copies the old contents on the GPU. */
   reserve(count: number, encoder: GPUCommandEncoder): void {
     if (count <= this.capacity) return;
     if (count > this.maxParticles) {
