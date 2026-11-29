@@ -54,14 +54,14 @@ The director never touches particles. It works with three nouns:
 
 - **Troupe:** a claim on part of the pool, e.g. "the gallery's particles". An opaque handle.
 - **Figure:** a place particles can go: a density map plus channel maps. An opaque handle.
-- **Behavior:** a way particles move. A plain `BehaviorDef`, passed to `init`.
+- **Behavior:** a way particles move. A name from the contract's fixed vocabulary, e.g. `'drift'`, with typed params.
 
 Every method creates one of these, tells a troupe what to do with them, or moves time and information across the boundary. Because no buffer, index or GPU type crosses this line, the backend can be swapped.
 
 ```ts
 interface ParticleEngine {
   // lifecycle, time, view
-  init(canvas: HTMLCanvasElement, opts: { initialCapacity: number; maxParticles: number; behaviors: BehaviorDef[] }): Promise<void>;  // rejects without WebGPU
+  init(canvas: HTMLCanvasElement, opts: { initialCapacity: number; maxParticles: number }): Promise<void>;  // rejects without WebGPU
   dispose(): void;
   frame(nowMs: number): void;
   setView(v: { size: Vec2; dpr: number; scroll: Vec2 }): void;
@@ -76,13 +76,12 @@ interface ParticleEngine {
   recruit(t: TroupeH, n: number, from: Source[]): void;                     // membership
   release(t: TroupeH, n?: number): void;                                   // membership
   assign(t: TroupeH, fig: FigureH, opts?: AssignOptions): void;             // targets
-  setBehavior(t: TroupeH, b: BehaviorDef, p: Params, blendMs?: number): void; // motion
+  setBehavior<B extends Behavior>(t: TroupeH, b: B, p?: BehaviorParams[B], blendMs?: number): void; // motion
 
   // information flowing up
   on(e: 'arrived', cb: (t: TroupeH, frac: number) => void): Unsub;
   on(e: 'converged' | 'timeout', cb: (t: TroupeH) => void): Unsub;
   on(e: 'deviceLost' | 'deviceRestored', cb: () => void): Unsub;
-  on(e: 'behaviorError', cb: (id: string, message: string) => void): Unsub;
 }
 
 type Source = TroupeH | { spawn: SpawnOrigin };  // tried in order; any remainder still spawns
@@ -97,12 +96,14 @@ type AssignOptions = {
   arrival?: { frac: number; eps: number; timeoutMs: number };
 };
 
-type BehaviorDef = {
-  id: string;
-  params: ParamSchema;                       // see Figure and parameter types
-  impls: { webgpu: { wgsl: string; entry: string } };
-  // entry follows the Behavior ABI
+// The behavior vocabulary: every backend implements all of these.
+type BehaviorParams = {
+  drift: { speed?: number; scale?: number; evolve?: number; k?: number; color?: Color; size?: number; margin?: number };
+  explode: { /* … */ };
+  arrive: { /* … */ };
+  // …
 };
+type Behavior = keyof BehaviorParams;
 ```
 
 **Why each method exists**
@@ -127,7 +128,7 @@ type BehaviorDef = {
 - `setFieldTransform`: folded into `updateFigure`.
 - `registerFilter`, the filter chain and the tone curve: image processing is authoring, so it belongs to the editor. The engine takes final maps; see Figure and parameter types.
 - The count argument on `release`: restored once membership became its own concern.
-- `registerBehavior` and behavior handles: nothing adds behaviors after load, so they are passed to `init` and compiled once. `setBehavior` takes the `BehaviorDef` itself. If live WGSL editing is ever needed, re-init or add a method then.
+- `registerBehavior`, behavior handles and behaviors as WGSL plugins: nothing injects shader code at runtime, so behaviors are a vocabulary in the contract that every backend implements. The host names a behavior and passes typed params; it never sees WGSL. Live WGSL editing, if ever needed, is a backend feature.
 - `setAmbient` and the ambient population: unowned particles are free slots, neither simulated nor drawn. Drifting background particles are an ordinary troupe running `drift`.
 
 **Also cut:** `impulse`. A kick is now a behavior (`explode`) that applies its Δv on its first substep, so kicks are as open-ended as any other behavior, and the contract loses a method and a closed enum.
@@ -169,15 +170,10 @@ type FigurePatch = {
   grid?: number;
   drift?: { scaleRatePerSec: number };        // slow outward scale about the density-weighted center
 };
-
-type ParamSchema = Record<string, ParamType | { type: ParamType; default?: number | number[] | string }>;
-type ParamType = 'f32' | 'u32' | 'vec2' | 'vec4' | 'color' | { enum: string[] };
-type Params = Record<string, number | number[] | string>;  // enum values by name
 ```
 
 - **Density is final.** Filters, tone curves and any other shaping happen before `createFigure`. The engine only samples the map.
 - **Loading is the host's job.** The engine takes `ImageBitmap`s, never URLs; the director fetches composition assets, as the adapter reads the DOM.
-- **Parameter packing.** Params pack into the troupe slot's 64 floats in declaration order, with vec2 on 8-byte and vec4/color on 16-byte alignment. An `enum` is a u32 index into its list. A param left out takes its schema default. `init` rejects a schema that doesn't fit.
 - **Compositions.** A composition asset is a figure's maps and placement plus two director-level fields: `count` (the troupe size to use) and `hold` (the drift rate while held). See Editor.
 
 ## GPU state
@@ -227,9 +223,9 @@ The overshoot parameter o ∈ \[0, 1\] caps the braking force for particles arri
 
 **Appearance.** Color and size relax toward their targets: `x += (x_t − x) · (1 − e^(−dt/τ))`. Color is interpolated in OKLab and stored as sRGB unorm. Coupling to arrival is an opt-in parameter of arrive that scales τ with distance to the target.
 
-**Stock behaviors**
+**Behaviors**
 
-Shipped beside the engine and passed to `init` by the host like any custom behavior; the engine depends on none of them. The engine's one built-in is the fallback, −k·v, which runs for a troupe with no behavior set, for retiring particles, and for a behavior that failed to compile.
+The vocabulary is part of the contract: core declares each behavior's name and params, and every backend implements all of them. Adding one is an entry in core's `BehaviorParams`, a WGSL file and a param layout in the backend; the compiler checks that the layout covers exactly core's params. Besides the vocabulary, the engine has a fallback, −k·v, for a troupe with no behavior set and for retiring particles.
 
 | Behavior | Acceleration | Typical use |
 | --- | --- | --- |
@@ -240,9 +236,9 @@ Shipped beside the engine and passed to `init` by the host like any custom behav
 | `drift` | Curl noise field plus drag, kept inside the viewport plus a margin; low alpha target | Background particles |
 | `relax` | Soft `arrive` toward the particle's live Voronoi centroid, plus short-range separation for particles that lost their cell | Held stipples |
 
-## Behavior ABI
+## Behavior ABI (WebGPU backend)
 
-A behavior is one pure WGSL function. The engine generates everything around it: loading the particle, unpacking params, the dispatch switch, easing and integration. Stock behaviors are written against the same ABI.
+A backend detail, not part of the contract. In the WebGPU backend a behavior is one pure WGSL function in `shaders/behaviors/`. The backend generates everything around it: loading the particle, unpacking params, the dispatch switch, easing and integration.
 
 ```wgsl
 // Provided by the engine to every behavior.
@@ -277,9 +273,7 @@ struct Out {
   writes: u32,         // WRITE_COLOR | WRITE_SIZE
 }
 
-// Example: passed to init as { id: 'orbit',
-//   params: { center: 'vec2', speed: 'f32', pull: 'f32' },
-//   impls: { webgpu: { wgsl, entry: 'orbit' } } }
+// Example: `orbit`, laid out as { center: vec2, speed: f32, pull: f32 }.
 fn orbit(p: Particle, ctx: Ctx, P: OrbitParams) -> Out {
   var o = out_default();
   let r = p.pos - P.center;
@@ -289,11 +283,10 @@ fn orbit(p: Particle, ctx: Ctx, P: OrbitParams) -> Out {
 }
 ```
 
-- **Pure.** A behavior declares no bindings, touches no storage and uses no atomics. It may call the engine library: `rand(seed)`, `curl_noise(pos, time)`, `sample_figure(channel, pos)` (valid if `ctx.hasFigure`), and the library's building blocks (`arrive_accel`, `drag_accel`, `contain_accel`, …), so behaviors compose.
-- **Params.** The engine generates the params struct from the schema (`orbit` → `OrbitParams`) and the loader that reads it from the troupe slot.
-- **Names.** The engine prefixes every top-level identifier in a behavior's WGSL with its id (`orbit__helper`), so two behaviors can both define `helper`. The entry point is named in `BehaviorDef`.
-- **Codegen.** The simulate shader is the library, every behavior, and a generated `switch` on behavior ID that loads params and calls the entry. It is built once, in `init`.
-- **Errors.** A compile error rejects only that behavior: `behaviorError(id, message)` fires during `init` (subscribe first), and troupes using it run the fallback.
+- **Pure.** A behavior declares no bindings, touches no storage and uses no atomics. It may call the ABI, `rand(seed)` / `hash`, `sample_figure(channel, pos)` (valid if `ctx.hasFigure`), and the shared helpers in `shaders/lib/` (curl noise, containment, …), which are compiled once for all behaviors.
+- **Params.** The backend's layout for each behavior generates its params struct (`orbit` → `OrbitParams`) and the loader that reads it from the troupe slot. Params pack into the slot's 64 floats in declaration order, with vec2 on 8-byte and vec4/color on 16-byte alignment. An `enum` is a u32 index into its list. A param left out takes its default. Params that arrive untyped (from JSON) are checked by name and shape in `setBehavior`.
+- **Names.** The entry point is named after the behavior. All behaviors share one module, so their helper names must not collide.
+- **Codegen.** The simulate shader is the ABI, the helpers, every behavior, and a generated `switch` on behavior ID that loads params and calls the entry. It is built once, in `init`; a compile error fails `init`, like any other shader bug.
 - **Kicks.** `explode` returns its Δv in `kick` when `ctx.firstStep` is true, then −k·v as `accel`, and writes color and size from its params.
 
 ## Frame pipeline
@@ -320,7 +313,7 @@ Events read back during one `frame` are delivered at the start of a later frame,
 5. **Readback.** Copy slot counters into the next of three staging buffers and call `mapAsync`. Results arrive 1–3 frames later and feed step 1.
 6. **Render.** `drawIndirect`: instanced quads using vertex pulling from the motion and appearance buffers. The vertex shader collapses dead or fully transparent particles to degenerate quads. The fragment shader draws an SDF circle with premultiplied alpha.
 
-**Uber-shader.** The behaviors given to `init` are compiled into one simulate shader that switches on behavior ID. If branch divergence ever shows up in profiles, sort particles by behavior and dispatch per range with `dispatchWorkgroupsIndirect`; the contract does not change.
+**Uber-shader.** Every behavior is compiled into one simulate shader that switches on behavior ID. If branch divergence ever shows up in profiles, sort particles by behavior and dispatch per range with `dispatchWorkgroupsIndirect`; the contract does not change.
 
 ## Matching and allocation
 
@@ -422,7 +415,7 @@ type Handler = (e: DirectorEvent) => string | { goto?: string; actions?: Action[
 type Action =
   | { size: number; from?: Source[] }                    // recruit or release to reach size
   | { assign: FigureRef; match?: AssignOptions['match']; arrival?: AssignOptions['arrival'] }
-  | { behavior: string; params?: Params; blendMs?: number }
+  | { behavior: Behavior; params?: BehaviorParams[Behavior]; blendMs?: number }
   | { release: number | 'all' }
   | { patch: FigureRef; with: FigurePatch }
   | { crossfade: string; dir: 'in' | 'out'; ms: number }  // DOM adapter

@@ -1,4 +1,4 @@
-import { generateBehaviors, type BehaviorEntry } from '../behaviors';
+import { BEHAVIORS, generateBehaviors } from '../behaviors';
 import { simulateSource } from '../shaders';
 import type { Particles } from '../state/particles';
 import type { Troupes } from '../state/troupes';
@@ -16,8 +16,6 @@ export type SimulateFrame = {
 
 const APPEAR_TAU = 0.15;
 const RETIRE_TAU = 0.12;
-
-type CompileResult = { module: GPUShaderModule; errors?: never } | { module?: never; errors: string[] };
 
 export class SimulatePass {
   private pipeline?: GPUComputePipeline;
@@ -59,24 +57,13 @@ export class SimulatePass {
     });
   }
 
-  /**
-   * Compiles the uber-shader. A behavior that fails to compile is marked with its error and
-   * left out, so troupes using it run the fallback.
-   */
-  async build(all: readonly BehaviorEntry[]): Promise<void> {
-    let result = await this.compile(all);
-    if (result.errors) {
-      await this.isolateFailures(all);
-      result = await this.compile(all.filter((e) => !e.error));
-    }
-    if (result.errors) {
-      throw new Error(`simulate shader failed to compile:\n${result.errors.join('\n')}`);
-    }
+  async build(): Promise<void> {
+    const module = await this.compile();
 
     this.pipeline = await this.device.createComputePipelineAsync({
       label: 'simulate',
       layout: this.pipelineLayout,
-      compute: { module: result.module, entryPoint: 'main' },
+      compute: { module, entryPoint: 'main' },
     });
   }
 
@@ -108,27 +95,21 @@ export class SimulatePass {
     this.frameBuf.destroy();
   }
 
-  /** Compiles each behavior alone and marks the ones that fail. */
-  private async isolateFailures(all: readonly BehaviorEntry[]): Promise<void> {
-    for (const e of all) {
-      const alone = await this.compile([e]);
-      if (alone.errors) e.error = alone.errors.join('\n');
-    }
-  }
-
-  private async compile(entries: readonly BehaviorEntry[]): Promise<CompileResult> {
-    const code = simulateSource(generateBehaviors(entries));
-
-    this.device.pushErrorScope('validation');
+  /** Throws with the compiler's messages, so a broken shader fails init. */
+  private async compile(): Promise<GPUShaderModule> {
+    const code = simulateSource(generateBehaviors(BEHAVIORS));
     const module = this.device.createShaderModule({ label: 'simulate', code });
     const info = await module.getCompilationInfo();
-    await this.device.popErrorScope();
 
     const errors = info.messages
       .filter((m) => m.type === 'error')
       .map((m) => `${m.lineNum}:${m.linePos} ${m.message}`);
 
-    return errors.length ? { errors } : { module };
+    if (errors.length) {
+      throw new Error(`simulate shader failed to compile:\n${errors.join('\n')}`);
+    }
+
+    return module;
   }
 
   private bind(): GPUBindGroup {

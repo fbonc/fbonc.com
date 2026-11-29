@@ -1,4 +1,3 @@
-import { drift } from '../behaviors';
 import type { Rect } from '../core';
 import { createWebGPUEngine } from '../webgpu';
 
@@ -9,10 +8,8 @@ const MARGIN = 0.1;
 const canvas = document.querySelector<HTMLCanvasElement>('#webgpu')!;
 const engine = createWebGPUEngine();
 
-engine.on('behaviorError', (id, msg) => console.error(`behavior ${id}:`, msg));
-
 try {
-  await engine.init(canvas, { initialCapacity: 4096, maxParticles: 250_000, behaviors: [drift] });
+  await engine.init(canvas, { initialCapacity: 4096, maxParticles: 250_000 });
 } catch (err) {
   console.warn('particle engine unavailable; showing static page', err);
   throw err;
@@ -37,11 +34,10 @@ function field(): Rect {
 const background = engine.createTroupe('background');
 const accent = engine.createTroupe('accent');
 
-engine.setBehavior(background, drift, { margin: MARGIN });
-engine.setBehavior(accent, drift, { margin: MARGIN, speed: 60, color: [1, 0.55, 0.3, 0.9], size: 2.4 }, 600);
+engine.setBehavior(background, 'drift', { margin: MARGIN }, 800);
+engine.setBehavior(accent, 'drift', { margin: MARGIN, speed: 60, color: [1, 0.55, 0.3, 0.9], size: 2.4 }, 600);
 engine.recruit(background, BACKGROUND, [{ spawn: { at: 'rect', rect: field() } }]);
 
-// Click: accent takes members from background. Click again: accent fades out, background refills.
 let accented = false;
 
 addEventListener('click', () => {
@@ -50,8 +46,7 @@ addEventListener('click', () => {
   if (accented) {
     engine.recruit(accent, ACCENT, [background]);
   } else {
-    engine.release(accent);
-    engine.recruit(background, ACCENT, [{ spawn: { at: 'rect', rect: field() } }]);
+    engine.recruit(background, ACCENT, [accent]);
   }
 });
 
