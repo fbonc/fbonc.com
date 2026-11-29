@@ -38,4 +38,4 @@ fn dispatch(b: u32, p: Particle, ctx: Ctx, t: u32) -> Out {
 }
 
 //! template: dispatch_case
-    case {{index}}u: { return {{entry}}(p, ctx, gen_load_{{id}}(t)); }
+    case {{index}}u: { return {{id}}(p, ctx, gen_load_{{id}}(t)); }

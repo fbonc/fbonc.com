@@ -1,4 +1,3 @@
-import type { Params } from '../../core';
 import { packParams, type BehaviorEntry } from '../behaviors';
 
 export const TROUPE_COUNT = 64;
@@ -61,7 +60,7 @@ export class Troupes {
     this.dirty = true;
   }
 
-  setBehavior(troupe: number, entry: BehaviorEntry, params: Params, time: number, blendMs: number): void {
+  setBehavior(troupe: number, entry: BehaviorEntry, params: object, time: number, blendMs: number): void {
     const w = troupe * ENTRY_WORDS;
 
     this.u32[w + H_BEHAVIOR] = entry.index;

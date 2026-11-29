@@ -1,16 +1,16 @@
 import type {
-  BehaviorDef,
+  Behavior,
+  BehaviorParams,
   EngineEvents,
   EngineOptions,
   FigureH,
   ParticleEngine,
-  Params,
   Source,
   SpawnOrigin,
   TroupeH,
   View,
 } from '../core';
-import { indexBehaviors, validateParams, type BehaviorEntry } from './behaviors';
+import { behaviorEntry, validateParams } from './behaviors';
 import { Accounting } from './engine/accounting';
 import { STEP, StepClock } from './engine/clock';
 import { acquireGpu, type Gpu } from './engine/device';
@@ -49,7 +49,6 @@ export class WebGPUEngine implements ParticleEngine {
   private simulatePass!: SimulatePass;
   private renderPass!: RenderPass;
 
-  private behaviors = new Map<string, BehaviorEntry>();
   private events = new Emitter<EngineEvents>();
   private clock = new StepClock();
   private accounting = new Accounting();
@@ -60,7 +59,6 @@ export class WebGPUEngine implements ParticleEngine {
   private frameIndex = 0;
 
   async init(canvas: HTMLCanvasElement, opts: EngineOptions): Promise<void> {
-    this.behaviors = indexBehaviors(opts.behaviors);
     this.gpu = await acquireGpu(canvas);
     this.canvas = canvas;
 
@@ -72,11 +70,7 @@ export class WebGPUEngine implements ParticleEngine {
     this.simulatePass = new SimulatePass(device, this.particles, this.troupes);
     this.renderPass = new RenderPass(device, format, this.particles);
 
-    await this.simulatePass.build([...this.behaviors.values()]);
-
-    for (const e of this.behaviors.values()) {
-      if (e.error) this.events.emit('behaviorError', e.id, e.error);
-    }
+    await this.simulatePass.build();
   }
 
   dispose(): void {
@@ -203,10 +197,10 @@ export class WebGPUEngine implements ParticleEngine {
     });
   }
 
-  setBehavior(t: TroupeH, b: BehaviorDef, p: Params = {}, blendMs = 0): void {
+  setBehavior<B extends Behavior>(t: TroupeH, b: B, p?: BehaviorParams[B], blendMs = 0): void {
     const ref = this.ref(t);
-    const entry = this.behaviors.get(b.id);
-    if (!entry) throw new Error(`behavior "${b.id}" was not passed to init`);
+    const entry = behaviorEntry(b);
+    if (!entry) throw new Error(`unknown behavior "${b}"`);
 
     const params = { ...p };
 

@@ -1,16 +1,16 @@
-export type ParamType = 'f32' | 'u32' | 'vec2' | 'vec4' | 'color' | { enum: string[] };
-export type ParamValue = number | number[] | string;
+import type { Color } from './math';
 
-export type ParamSpec = ParamType | { type: ParamType; default?: ParamValue };
-
-export type ParamSchema = Record<string, ParamSpec>;
-
-/** Enum values by name. */
-export type Params = Record<string, ParamValue>;
-
-export type BehaviorDef = {
-  id: string;
-  params: ParamSchema;
-
-  impls: { webgpu: { wgsl: string; entry: string } };
+/** Every behavior a troupe can run, with its params. Every backend implements all of them. */
+export type BehaviorParams = {
+  drift: {
+    speed?: number;   // px/s
+    scale?: number;   // noise units per px
+    evolve?: number;  // noise drift per second
+    k?: number;       // how tightly velocity tracks the flow; low values clump
+    color?: Color;
+    size?: number;    // CSS px diameter
+    margin?: number;  // bounds: the viewport grown by this fraction of its larger side
+  };
 };
+
+export type Behavior = keyof BehaviorParams;

@@ -1,3 +1,3 @@
-export { indexBehaviors, type BehaviorEntry } from './entries';
-export { generateBehaviors, paramsStructName, prefixIdentifiers } from './codegen';
+export { BEHAVIORS, behaviorEntry, type BehaviorEntry } from './schemas';
+export { generateBehaviors } from './codegen';
 export { packParams, validateParams } from './params';

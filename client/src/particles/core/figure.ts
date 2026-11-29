@@ -1,4 +1,4 @@
-import type { Rect, Vec2 } from './math';
+import type { Color, Rect, Vec2 } from './math';
 
 export type Fit = 'contain' | 'cover';
 
@@ -18,7 +18,7 @@ export type FigureSource = {
   /** Final density in the red channel (or alpha for glyph masks); no further shaping is applied. */
   density: ImageBitmap;
 
-  color?: ImageBitmap | [number, number, number, number];
+  color?: ImageBitmap | Color;
 
   placement: FigurePlacement;
   bindings?: Binding[];

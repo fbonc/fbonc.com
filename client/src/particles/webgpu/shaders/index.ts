@@ -1,18 +1,28 @@
+import type { Behavior } from '../../core';
+
 import common from './common.wgsl?raw';
 import membership from './membership.wgsl?raw';
 import render from './render.wgsl?raw';
-import simulate from './simulate.wgsl?raw';
 
-import behaviorLib from './behaviors/lib.wgsl?raw';
-import codegenTemplates from './behaviors/codegen.tmpl.wgsl?raw';
+import simulate from './simulate/simulate.wgsl?raw';
+import abi from './simulate/abi.wgsl?raw';
+import codegenTemplates from './simulate/codegen.tmpl.wgsl?raw';
+
+import contain from './lib/contain.wgsl?raw';
+import noise from './lib/noise.wgsl?raw';
+
+import drift from './behaviors/drift.wgsl?raw';
+
+const behaviors = { drift } satisfies Record<Behavior, string>;
 
 const join = (...parts: string[]) => parts.join('\n');
 
 export const membershipSource = join(common, membership);
 export const renderSource = join(common, render);
 
+/** The simulate shader around `generated`: params structs, their loaders and dispatch. */
 export function simulateSource(generated: string): string {
-  return join(common, behaviorLib, generated, simulate);
+  return join(common, abi, noise, contain, ...Object.values(behaviors), generated, simulate);
 }
 
 const templates = parseTemplates(codegenTemplates);

@@ -1,42 +1,15 @@
 import { fillTemplate } from '../shaders';
 import type { ParamField } from './params';
-import type { BehaviorEntry } from './entries';
+import type { BehaviorEntry } from './schemas';
 
+/** Params structs, their loaders, and dispatch over every behavior. */
 export function generateBehaviors(entries: readonly BehaviorEntry[]): string {
-  const parts = entries.map((e) => {
-    const params = paramsCode(e);
-    const body = prefixIdentifiers(e.def.impls.webgpu.wgsl, e.id);
+  const parts = entries.map(paramsCode);
 
-    return params + '\n\n' + body;
-  });
-
-  const cases = entries.map((e) => fillTemplate('dispatch_case', {
-    index: e.index,
-    id: e.id,
-    entry: prefixed(e.id, e.def.impls.webgpu.entry),
-  }));
+  const cases = entries.map((e) => fillTemplate('dispatch_case', { index: e.index, id: e.id }));
   parts.push(fillTemplate('dispatch', { cases: cases.join('\n') }));
 
   return parts.join('\n\n');
-}
-
-export function paramsStructName(id: string): string {
-  const pascal = id
-    .split('_')
-    .map((s) => s[0].toUpperCase() + s.slice(1))
-    .join('');
-
-  return pascal + 'Params';
-}
-
-/** Prefixes every top-level identifier with `<id>__`, so behaviors can't collide. */
-export function prefixIdentifiers(src: string, id: string): string {
-  let out = stripComments(src);
-  for (const name of topLevelNames(out)) {
-    out = out.replace(new RegExp(`(?<![\\w.])${name}\\b`, 'g'), prefixed(id, name));
-  }
-
-  return out;
 }
 
 function paramsCode(entry: BehaviorEntry): string {
@@ -50,11 +23,21 @@ function paramsCode(entry: BehaviorEntry): string {
   }));
 
   return fillTemplate('params', {
-    struct: paramsStructName(entry.id),
+    struct: structName(entry.id),
     id: entry.id,
     members: members.join('\n'),
     loads: loads.join('\n'),
   });
+}
+
+/** `drift` → `DriftParams`, `soft_land` → `SoftLandParams`. */
+function structName(id: string): string {
+  const pascal = id
+    .split('_')
+    .map((s) => s[0].toUpperCase() + s.slice(1))
+    .join('');
+
+  return pascal + 'Params';
 }
 
 /** Template suffix for a param's storage shape: enums are u32 indices, colors are vec4. */
@@ -64,32 +47,4 @@ function shapeOf(field: ParamField): 'f32' | 'u32' | 'vec2' | 'vec4' {
   if (field.type === 'vec2') return 'vec2';
 
   return 'vec4';
-}
-
-function prefixed(id: string, name: string): string {
-  return `${id}__${name}`;
-}
-
-function stripComments(src: string): string {
-  return src
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/\/\/[^\n]*/g, '');
-}
-
-function topLevelNames(src: string): string[] {
-  let depth = 0;
-  let top = '';
-
-  for (const ch of src) {
-    if (ch === '{') depth++;
-    if (depth === 0) top += ch;
-    if (ch === '}') {
-      depth--;
-      top += ' ';
-    }
-  }
-
-  const decl = /\b(?:fn|struct|alias|const|override|var(?:<[^>]*>)?)\s+([A-Za-z_]\w*)/g;
-
-  return [...top.matchAll(decl)].map((m) => m[1]);
 }
