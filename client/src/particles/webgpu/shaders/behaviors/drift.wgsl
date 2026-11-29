@@ -1,4 +1,3 @@
-// Ambient: relax velocity toward a curl-noise flow, stay inside `bounds`, low-alpha appearance.
 fn drift(p: Particle, ctx: Ctx, P: DriftParams) -> Out {
   var o = out_default();
 

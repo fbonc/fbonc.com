@@ -1,11 +1,7 @@
-// Behavior ABI codegen: selects and fills templates from shaders/behaviors/codegen.tmpl.wgsl,
-// and prefixes each behavior's top-level identifiers. Writes no WGSL of its own.
-
 import { fillTemplate } from '../shaders';
 import type { ParamField } from './params';
 import type { BehaviorEntry } from './registry';
 
-/** Params structs, prefixed behavior bodies and `dispatch` for the given entries. */
 export function generateBehaviors(entries: readonly BehaviorEntry[]): string {
   const parts = entries.map((e) => {
     const params = paramsCode(e);
@@ -24,7 +20,6 @@ export function generateBehaviors(entries: readonly BehaviorEntry[]): string {
   return parts.join('\n\n');
 }
 
-/** `orbit` → `OrbitParams`, `soft_land` → `SoftLandParams`. */
 export function paramsStructName(id: string): string {
   const pascal = id
     .split('_')
@@ -43,8 +38,6 @@ export function prefixIdentifiers(src: string, id: string): string {
 
   return out;
 }
-
-// ---- params struct and loader
 
 function paramsCode(entry: BehaviorEntry): string {
   const members = entry.fields.length
@@ -73,8 +66,6 @@ function shapeOf(field: ParamField): 'f32' | 'u32' | 'vec2' | 'vec4' {
   return 'vec4';
 }
 
-// ---- identifier prefixing
-
 function prefixed(id: string, name: string): string {
   return `${id}__${name}`;
 }
@@ -85,7 +76,6 @@ function stripComments(src: string): string {
     .replace(/\/\/[^\n]*/g, '');
 }
 
-/** Names declared at brace depth 0. */
 function topLevelNames(src: string): string[] {
   let depth = 0;
   let top = '';

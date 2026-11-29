@@ -1,8 +1,3 @@
-// Simulate: one thread per particle, substep loop inside.
-//
-// Behaviors return accelerations; only this integrator writes position.
-// Assembled as common + lib + generated behaviors + this.
-
 struct Frame {
   time: f32,           // sim seconds at this frame's first substep
   dt: f32,
@@ -28,8 +23,6 @@ fn prm(t: u32, i: u32) -> f32 {
 fn prm4(t: u32, i: u32) -> vec4f {
   return troupes[t].params[i >> 2u];
 }
-
-// ---- appearance: color relaxes in OKLab, stored as sRGB unorm
 
 fn srgb_to_linear(c: vec3f) -> vec3f {
   return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
@@ -76,8 +69,6 @@ fn relax_color(cur: vec4f, tgt: vec4f, k: f32) -> vec4f {
   return select(next, cur + sign(d) * lsb, stalled);
 }
 
-// ---- main
-
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
@@ -102,7 +93,6 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     flags |= F_KICK;
   }
 
-  // Load.
   var m = motion[i];
   let lk = look[i];
   let sizes = unpack2x16float(lk.size);
@@ -120,7 +110,6 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   var ctx: Ctx;
   ctx.dt = F.dt;
 
-  // Substeps.
   for (var step = 0u; step < F.steps; step++) {
     let now = F.time + f32(step) * F.dt;
     ctx.time = now;
@@ -178,7 +167,6 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     flags &= ~F_ALIVE;
   }
 
-  // Store.
   m.pos = p.pos;
   m.vel = p.vel;
   motion[i] = m;

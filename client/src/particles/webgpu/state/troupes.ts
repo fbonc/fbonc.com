@@ -1,9 +1,3 @@
-// The troupe table: per troupe, which behavior its members run, with which params, since when.
-//
-// It lives in a GPU buffer the simulate shader reads; this is the CPU copy, uploaded in one
-// write per frame when it changed. Layout matches `Troupe` in shaders/common.wgsl.
-// Entry 0 holds the ambient particles and entry 63 the ones fading out to dormant.
-
 import type { Params } from '../../core';
 import { packParams, type BehaviorEntry } from '../behaviors';
 
@@ -14,7 +8,7 @@ export const TROUPE_RETIRE = 63;
 const ENTRY_WORDS = 80;
 const PARAMS_AT = 16;
 
-// Header word offsets.
+// Layout matches `Troupe` in shaders/common.wgsl.
 const H_BEHAVIOR = 0;
 const H_SWITCH_TIME = 1;
 const H_BLEND_TAU = 2;
@@ -42,7 +36,6 @@ export class Troupes {
     }
   }
 
-  /** Lowest free entry, or undefined when all 62 are taken. */
   claim(): number | undefined {
     return this.free.pop();
   }

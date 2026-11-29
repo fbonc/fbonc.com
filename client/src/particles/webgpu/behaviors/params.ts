@@ -1,7 +1,3 @@
-// How this backend stores behavior params: a 64-float block per troupe, fields in declaration
-// order with vec2 on 8-byte and vec4/color on 16-byte alignment. Matches the generated loaders
-// in shaders/behaviors/codegen.tmpl.wgsl.
-
 import type { ParamSchema, ParamType, ParamValue, Params } from '../../core';
 
 export const PARAM_FLOATS = 64;

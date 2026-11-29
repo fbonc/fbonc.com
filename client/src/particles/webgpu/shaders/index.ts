@@ -1,6 +1,3 @@
-// The only module that imports WGSL. It assembles shader sources and fills codegen templates;
-// TS elsewhere never contains WGSL.
-
 import common from './common.wgsl?raw';
 import membership from './membership.wgsl?raw';
 import render from './render.wgsl?raw';
@@ -11,22 +8,16 @@ import codegenTemplates from './behaviors/codegen.tmpl.wgsl?raw';
 import drag from './behaviors/drag.wgsl?raw';
 import drift from './behaviors/drift.wgsl?raw';
 
-// ---- assembled sources
-
 const join = (...parts: string[]) => parts.join('\n');
 
 export const membershipSource = join(common, membership);
 export const renderSource = join(common, render);
 
-/** The simulate uber-shader around `generated` (params structs, behaviors, dispatch). */
 export function simulateSource(generated: string): string {
   return join(common, behaviorLib, generated, simulate);
 }
 
-/** WGSL bodies of the built-in behaviors, by id. */
 export const builtinBehaviorSources = { drag, drift } as const;
-
-// ---- codegen templates
 
 const templates = parseTemplates(codegenTemplates);
 

@@ -1,5 +1,3 @@
-// Arguments to the troupe methods: where recruits come from, and how assignment matches.
-
 import type { FigureH } from './handles';
 import type { Vec2 } from './math';
 

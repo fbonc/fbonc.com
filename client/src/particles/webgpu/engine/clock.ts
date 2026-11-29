@@ -1,5 +1,3 @@
-// Fixed-step simulation clock.
-
 /** Simulation step, seconds. */
 export const STEP = 1 / 120;
 
@@ -10,7 +8,6 @@ export class StepClock {
   private acc = 0;
   private last?: number;
 
-  /** How many steps to simulate this frame. */
   advance(nowMs: number): number {
     const dt = this.last === undefined ? 0 : Math.max(0, (nowMs - this.last) / 1000);
     this.last = nowMs;

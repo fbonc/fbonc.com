@@ -1,5 +1,3 @@
-// Behavior registry: ids, stable numeric indices, validated param layouts and compile status.
-
 import type { BehaviorDef } from '../../core';
 import { layoutParams, type ParamField } from './params';
 
@@ -24,7 +22,6 @@ export class BehaviorRegistry {
   private entries: BehaviorEntry[] = [];
   private byId = new Map<string, BehaviorEntry>();
 
-  /** Throws on an invalid id or a schema that doesn't fit a troupe's parameter block. */
   register(def: BehaviorDef, builtin = false): BehaviorEntry {
     if (!ID.test(def.id)) {
       throw new Error(`behavior id "${def.id}" must be a WGSL identifier without "__"`);
