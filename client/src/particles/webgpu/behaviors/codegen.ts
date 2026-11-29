@@ -1,6 +1,6 @@
 import { fillTemplate } from '../shaders';
 import type { ParamField } from './params';
-import type { BehaviorEntry } from './registry';
+import type { BehaviorEntry } from './entries';
 
 export function generateBehaviors(entries: readonly BehaviorEntry[]): string {
   const parts = entries.map((e) => {

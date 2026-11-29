@@ -1,4 +1,4 @@
-import { BehaviorRegistry, generateBehaviors, type BehaviorEntry } from '../behaviors';
+import { generateBehaviors, type BehaviorEntry } from '../behaviors';
 import { simulateSource } from '../shaders';
 import type { Particles } from '../state/particles';
 import type { Troupes } from '../state/troupes';
@@ -9,6 +9,9 @@ export type SimulateFrame = {
   dt: number;
   steps: number;
   seed: number;
+
+  /** Viewport size, CSS px. */
+  view: [number, number];
 };
 
 const APPEAR_TAU = 0.15;
@@ -22,17 +25,14 @@ export class SimulatePass {
   private pipelineLayout: GPUPipelineLayout;
   private bindGroup?: GPUBindGroup;
   private boundVersion = -1;
-  private buildTicket = 0;
 
   private frameBuf: GPUBuffer;
-  private frameData = new ArrayBuffer(32);
+  private frameData = new ArrayBuffer(48);
 
   constructor(
     private device: GPUDevice,
     private particles: Particles,
     private troupes: Troupes,
-    private registry: BehaviorRegistry,
-    private onBehaviorError: (id: string, message: string) => void,
   ) {
     const storage = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
       binding,
@@ -54,22 +54,16 @@ export class SimulatePass {
 
     this.frameBuf = device.createBuffer({
       label: 'simulate frame',
-      size: 32,
+      size: 48,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
   }
 
   /**
-   * Compiles the uber-shader from the registry. A behavior that fails to compile is marked with
-   * its error, reported, and left out, so troupes using it fall back to drag.
+   * Compiles the uber-shader. A behavior that fails to compile is marked with its error and
+   * left out, so troupes using it run the fallback.
    */
-  async rebuild(): Promise<void> {
-    const ticket = ++this.buildTicket;
-    const all = this.registry.all();
-    for (const e of all) {
-      e.error = undefined;
-    }
-
+  async build(all: readonly BehaviorEntry[]): Promise<void> {
     let result = await this.compile(all);
     if (result.errors) {
       await this.isolateFailures(all);
@@ -79,19 +73,11 @@ export class SimulatePass {
       throw new Error(`simulate shader failed to compile:\n${result.errors.join('\n')}`);
     }
 
-    const pipeline = await this.device.createComputePipelineAsync({
+    this.pipeline = await this.device.createComputePipelineAsync({
       label: 'simulate',
       layout: this.pipelineLayout,
       compute: { module: result.module, entryPoint: 'main' },
     });
-
-    // A newer build superseded this one.
-    if (ticket !== this.buildTicket) return;
-
-    this.pipeline = pipeline;
-    for (const e of all) {
-      if (e.error) this.onBehaviorError(e.id, e.error);
-    }
   }
 
   encode(encoder: GPUCommandEncoder, frame: SimulateFrame): void {
@@ -107,6 +93,8 @@ export class SimulatePass {
     u32[4] = frame.seed;
     f32[5] = APPEAR_TAU;
     f32[6] = RETIRE_TAU;
+    f32[8] = frame.view[0];
+    f32[9] = frame.view[1];
     this.device.queue.writeBuffer(this.frameBuf, 0, this.frameData);
 
     const pass = encoder.beginComputePass({ label: 'simulate' });
@@ -120,13 +108,10 @@ export class SimulatePass {
     this.frameBuf.destroy();
   }
 
-  /** Compiles each custom behavior alone with the built-ins and marks the ones that fail. */
+  /** Compiles each behavior alone and marks the ones that fail. */
   private async isolateFailures(all: readonly BehaviorEntry[]): Promise<void> {
-    const builtins = all.filter((e) => e.builtin);
-    const custom = all.filter((e) => !e.builtin);
-
-    for (const e of custom) {
-      const alone = await this.compile([...builtins, e]);
+    for (const e of all) {
+      const alone = await this.compile([e]);
       if (alone.errors) e.error = alone.errors.join('\n');
     }
   }

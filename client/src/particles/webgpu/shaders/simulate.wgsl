@@ -5,8 +5,9 @@ struct Frame {
   hw: u32,
   seed: u32,
   appearTau: f32,      // appearance relaxation, seconds
-  retireTau: f32,      // alpha fade while retiring to dormant
+  retireTau: f32,      // alpha fade while retiring
   _pad: u32,
+  view: vec2f,         // viewport size, CSS px
 }
 
 @group(0) @binding(0) var<uniform> F: Frame;
@@ -109,6 +110,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
   var ctx: Ctx;
   ctx.dt = F.dt;
+  ctx.view = F.view;
 
   for (var step = 0u; step < F.steps; step++) {
     let now = F.time + f32(step) * F.dt;

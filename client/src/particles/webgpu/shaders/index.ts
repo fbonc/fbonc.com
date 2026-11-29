@@ -5,8 +5,6 @@ import simulate from './simulate.wgsl?raw';
 
 import behaviorLib from './behaviors/lib.wgsl?raw';
 import codegenTemplates from './behaviors/codegen.tmpl.wgsl?raw';
-import drag from './behaviors/drag.wgsl?raw';
-import drift from './behaviors/drift.wgsl?raw';
 
 const join = (...parts: string[]) => parts.join('\n');
 
@@ -16,8 +14,6 @@ export const renderSource = join(common, render);
 export function simulateSource(generated: string): string {
   return join(common, behaviorLib, generated, simulate);
 }
-
-export const builtinBehaviorSources = { drag, drift } as const;
 
 const templates = parseTemplates(codegenTemplates);
 
