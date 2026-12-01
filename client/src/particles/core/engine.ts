@@ -1,11 +1,5 @@
 import type { Behavior, BehaviorParams } from './behavior';
-
-export type Vec2 = [number, number];
-
-export type Rect = { x: number; y: number; w: number; h: number };
-
-/** sRGB, 0–1 per channel. */
-export type Color = [number, number, number, number];
+import type { Rect, Vec2 } from './primitives';
 
 declare const handle: unique symbol;
 
