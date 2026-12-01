@@ -17,6 +17,9 @@ const MODE_RELEASE: u32 = 2u;   // a transfer that also marks the particles leav
 
 const BLOCK: u32 = 256u;
 
+// Blocks each scan_blocks thread handles: 256 threads × 64 blocks × 256 slots, the HARD_MAX_PARTICLES in state/particles.ts.
+const BLOCKS_PER_THREAD: u32 = 64u;
+
 @group(0) @binding(0) var<uniform> op: Op;
 @group(0) @binding(1) var<storage, read_write> motion: array<Motion>;
 @group(0) @binding(2) var<storage, read_write> look: array<Look>;
@@ -75,16 +78,16 @@ fn scan_local(
   }
 }
 
-// One workgroup turns per-block counts into exclusive offsets, 4 blocks per thread.
+// One workgroup turns per-block counts into exclusive offsets.
 @compute @workgroup_size(256)
 fn scan_blocks(@builtin(local_invocation_index) li: u32) {
   let count = (op.hw + BLOCK - 1u) / BLOCK;
 
-  // Exclusive scan of this thread's 4 blocks.
-  var local: array<u32, 4>;
+  // Exclusive scan of this thread's blocks.
+  var local: array<u32, BLOCKS_PER_THREAD>;
   var sum = 0u;
-  for (var k = 0u; k < 4u; k++) {
-    let j = li * 4u + k;
+  for (var k = 0u; k < BLOCKS_PER_THREAD; k++) {
+    let j = li * BLOCKS_PER_THREAD + k;
     var x = 0u;
     if (j < count) {
       x = blocks[j];
@@ -100,8 +103,8 @@ fn scan_blocks(@builtin(local_invocation_index) li: u32) {
   scan_shared(li);
 
   let base = sh[li] - sum;
-  for (var k = 0u; k < 4u; k++) {
-    let j = li * 4u + k;
+  for (var k = 0u; k < BLOCKS_PER_THREAD; k++) {
+    let j = li * BLOCKS_PER_THREAD + k;
     if (j < count) {
       blocks[j] = base + local[k];
     }

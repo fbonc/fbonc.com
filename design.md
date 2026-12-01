@@ -4,7 +4,7 @@ Nov 25, 2026 · @Felipe Bonchristiano
 
 ## Overview
 
-One pool of up to 250k particles. A backend-agnostic director drives it through a narrow engine contract. WebGPU is the only backend that ships.
+One pool of up to `maxParticles` particles, at most about 4.2M. A backend-agnostic director drives it through a narrow engine contract. WebGPU is the only backend that ships.
 
 **Goals**
 
@@ -21,7 +21,7 @@ One pool of up to 250k particles. A backend-agnostic director drives it through 
 
 **Decided constraints**
 
-- 2D only. Pool capped at 250k; each stipple holds tens of thousands of particles.
+- 2D only. The pool is capped at `maxParticles`, which can be at most 4,194,304; each stipple holds tens of thousands of particles.
 - Every particle belongs to exactly one troupe; there is no unowned population. A slot is either free (not simulated or drawn) or holds a member. Recruiting from another troupe moves members, recruiting past what the sources hold fills free slots, and releasing frees slots.
 - Particles never visibly appear or vanish. New particles enter from offscreen, where their troupe's behavior places them, and released particles leave by an exit behavior before their slots are freed. The one exception is the first fill at page load, which fades in across the view: nothing is on screen yet for it to pop against.
 - The curve key used for matching is pluggable: Hilbert by default, Morton available, or ranking by an attribute.
@@ -174,7 +174,7 @@ type FigurePatch = {
 
 ## GPU state
 
-Each particle takes 52 bytes, split across three buffers so each pass binds only what it reads: about 13 MB at 250k.
+Each particle takes 44 bytes, split across three buffers so each pass binds only what it reads: about 11 MB at 250k, 185 MB at the 4.2M maximum.
 
 | Buffer | Field | Type | Bytes |
 | --- | --- | --- | --- |
@@ -193,7 +193,7 @@ Each particle takes 52 bytes, split across three buffers so each pass binds only
 - **Target arena.** One growable buffer of targets, each a vec2 plus channel values. Each sampled figure occupies a range of it. Ranges are freed when no troupe references them.
 - **Figures.** For each figure: a density texture and channel textures. For each relaxing troupe: a jump-flooding site texture and centroid accumulators, three i32 per particle (Σx, Σy, Σw) in fixed point.
 
-**Capacity.** Buffers are allocated once, for `maxParticles`: 44 B a particle, about 11 MB at 250k, so growing on demand isn't worth its machinery. A free list hands out the lowest free index first, so live particles cluster at low indices. Simulate and render run only up to the high-water mark, through indirect arguments, so free capacity costs memory but no time.
+**Capacity.** Buffers are allocated once, for `maxParticles`: 44 B a particle, about 11 MB at 250k, so growing on demand isn't worth its machinery. The ceiling, 4,194,304, is the membership pass's block scan: one workgroup of 256 threads totals 64 blocks each, of 256 slots. At that size the largest buffer (motion, 24 B a particle) is about 100 MB, under WebGPU's default 128 MB storage binding limit; going past it would need a third scan level and a raised device limit. A free list hands out the lowest free index first, so live particles cluster at low indices. Simulate and render run only up to the high-water mark, through indirect arguments, so free capacity costs memory but no time.
 
 **Particle states.** Free: alive flag clear, skipped by every pass. Member: in a troupe, running its behavior. Leaving: released, flagged, running its release's exit behavior; freed once out of view. One that is still in view after 8 s fades out where it is, so a slow or misdirected exit can't hold a slot forever. The GPU frees a leaving particle without telling the CPU, so for now the CPU counts a release's slots free only once that timeout and fade have surely passed (see Stopgaps).
 

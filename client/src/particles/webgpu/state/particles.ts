@@ -3,8 +3,11 @@ export const MOTION_STRIDE = 24;
 export const LOOK_STRIDE = 12;
 export const CTRL_STRIDE = 8;
 
-/** The block scan in shaders/membership.wgsl handles at most 1024 blocks of 256. */
-export const HARD_MAX_PARTICLES = 1024 * 256;
+/**
+ * The block scan in shaders/membership.wgsl handles at most 16384 blocks of 256. At this size the motion
+ * buffer is about 100 MB, under WebGPU's default 128 MB storage binding limit.
+ */
+export const HARD_MAX_PARTICLES = 16384 * 256;
 
 export class Particles {
   /** Passes run over [0, highWater). */
