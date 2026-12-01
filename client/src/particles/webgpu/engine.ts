@@ -1,10 +1,7 @@
 import type {
   Behavior,
-  BehaviorParams,
   EngineOptions,
   ParticleEngine,
-  Source,
-  SpawnOrigin,
   TroupeH,
   View,
 } from '../core';
@@ -12,16 +9,16 @@ import { packBehavior } from './behaviors';
 import { Accounting } from './engine/accounting';
 import { STEP, StepClock } from './engine/clock';
 import { acquireGpu, type Gpu } from './engine/device';
-import { MembershipPass, type MemberOp, type Origin } from './passes/membership';
+import { MembershipPass, type MemberOp } from './passes/membership';
 import { RenderPass } from './passes/render';
 import { SimulatePass } from './passes/simulate';
 import { Particles } from './state/particles';
-import { TROUPE_COUNT, TROUPE_RETIRE, Troupes } from './state/troupes';
+import { TROUPE_COUNT, Troupes } from './state/troupes';
 
 /** What a TroupeH points at. */
 type TroupeRef = { index: number; name?: string; destroyed: boolean };
 
-type RecruitSource = { troupe: TroupeRef } | { origin: Origin };
+const EXIT_BLEND_MS = 300;
 
 function checkCount(n: number): void {
   if (!Number.isInteger(n) || n < 0) {
@@ -44,6 +41,9 @@ export class WebGPUEngine implements ParticleEngine {
 
   /** Sent to the GPU, in call order, at the next frame. */
   private ops: MemberOp[] = [];
+
+  /** Troupe entries running a release's exit, and when its particles are surely gone. STOPGAP(readback). */
+  private exits: { troupe: number; at: number }[] = [];
 
   private view: View = { size: [1, 1], dpr: 1 };
   private simTime = 0;
@@ -88,7 +88,7 @@ export class WebGPUEngine implements ParticleEngine {
 
     this.troupes.upload(device.queue);
 
-    this.membershipPass.encode(encoder, this.ops.splice(0), this.simTime, seed);
+    this.membershipPass.encode(encoder, this.ops.splice(0), this.simTime, seed, this.view.size);
     this.simulatePass.encode(encoder, { time: this.simTime, dt: STEP, steps, seed, view: this.view.size });
     this.renderPass.encode(encoder, context.getCurrentTexture().createView(), {
       cssWidth: this.view.size[0],
@@ -100,7 +100,11 @@ export class WebGPUEngine implements ParticleEngine {
 
     device.queue.submit([encoder.finish()]);
     this.simTime += steps * STEP;
-    this.accounting.freeRetired(this.simTime);
+    this.accounting.countFreed(this.simTime);
+
+    while (this.exits.length && this.exits[0].at <= this.simTime) {
+      this.troupes.unclaim(this.exits.shift()!.troupe);
+    }
   }
 
   setView(v: View): void {
@@ -117,7 +121,7 @@ export class WebGPUEngine implements ParticleEngine {
 
     const index = this.troupes.claim();
     if (index === undefined) {
-      throw new RangeError(`all ${TROUPE_COUNT - 1} troupes are in use`);
+      throw new RangeError(`all ${TROUPE_COUNT} troupe entries are in use`);
     }
 
     this.troupes.clear(index, this.simTime);
@@ -129,56 +133,61 @@ export class WebGPUEngine implements ParticleEngine {
 
   destroyTroupe(t: TroupeH): void {
     const ref = this.ref(t);
-    ref.destroyed = true;
+    if (this.accounting.membersOf(ref.index) > 0) {
+      throw new Error(`troupe ${ref.name ?? ref.index} still has members; release them first`);
+    }
 
-    this.transfer(ref.index, TROUPE_RETIRE, this.accounting.membersOf(ref.index));
+    ref.destroyed = true;
     this.troupes.unclaim(ref.index);
   }
 
-  recruit(t: TroupeH, n: number, from: Source[]): void {
+  recruit(t: TroupeH, n: number, from: TroupeH[] = []): void {
     checkCount(n);
 
     const to = this.ref(t);
-    const sources: RecruitSource[] = from.map((s) => {
-      if ('spawn' in s) return { origin: this.origin(s.spawn) };
+    const sources = from.map((s) => {
+      const source = this.ref(s);
+      if (source === to) throw new Error('a troupe cannot recruit from itself');
 
-      const troupe = this.ref(s);
-      if (troupe === to) throw new Error('a troupe cannot recruit from itself');
-
-      return { troupe };
+      return source;
     });
-
-    let lastOrigin: Origin | undefined;
-    for (const s of sources) {
-      if ('origin' in s) lastOrigin = s.origin;
-    }
 
     let left = n;
 
     for (const s of sources) {
       if (left === 0) return;
 
-      left -= 'origin' in s
-        ? this.spawn(to.index, left, s.origin)
-        : this.transfer(s.troupe.index, to.index, left);
+      left -= this.transfer(s.index, to.index, left);
     }
 
-    if (left > 0 && lastOrigin) {
-      this.spawn(to.index, left, lastOrigin);
+    if (left > 0) {
+      this.spawn(to.index, left);
     }
   }
 
-  release(t: TroupeH, n?: number): void {
+  release(t: TroupeH, n?: number, exit: Behavior = { type: 'leave' }): void {
     if (n !== undefined) checkCount(n);
 
-    const ref = this.ref(t);
+    const from = this.ref(t).index;
+    const count = Math.min(n ?? Infinity, this.accounting.membersOf(from));
+    if (count === 0) return;
 
-    this.transfer(ref.index, TROUPE_RETIRE, n ?? this.accounting.membersOf(ref.index));
+    // Leaving particles belong to no troupe, so the exit runs in a troupe entry of its own.
+    const exitTroupe = this.troupes.claim();
+    if (exitTroupe === undefined) {
+      throw new RangeError(`all ${TROUPE_COUNT} troupe entries are in use`);
+    }
+
+    const { id, args } = packBehavior(exit);
+    this.troupes.setBehavior(exitTroupe, id, args, this.simTime, EXIT_BLEND_MS);
+
+    this.ops.push({ kind: 'release', from, to: exitTroupe, n: count });
+    this.exits.push({ troupe: exitTroupe, at: this.accounting.released(from, count, this.simTime) });
   }
 
-  setBehavior<B extends Behavior>(t: TroupeH, b: B, p?: BehaviorParams[B], blendMs = 0): void {
+  setBehavior(t: TroupeH, b: Behavior, blendMs = 0): void {
     const ref = this.ref(t);
-    const { id, values } = packBehavior(b, p);
+    const { id, args: values } = packBehavior(b);
 
     this.troupes.setBehavior(ref.index, id, values, this.simTime, blendMs);
   }
@@ -192,20 +201,13 @@ export class WebGPUEngine implements ParticleEngine {
     return ref;
   }
 
-  private origin(o: SpawnOrigin): Origin {
-    switch (o.at) {
-      case 'rect': return { kind: 'rect', ...o.rect };
-      case 'disc': return { kind: 'disc', cx: o.center[0], cy: o.center[1], r: o.radius };
-    }
-  }
-
   /** Spawns up to n particles into free slots; returns how many. */
-  private spawn(troupe: number, n: number, origin: Origin): number {
+  private spawn(troupe: number, n: number): number {
     const plan = this.accounting.planSpawn(n, this.particles.highWater, this.particles.maxParticles);
     if (plan.n === 0) return 0;
 
     this.particles.highWater = plan.highWater;
-    this.ops.push({ kind: 'spawn', troupe, n: plan.n, origin });
+    this.ops.push({ kind: 'spawn', troupe, n: plan.n, inView: this.frameIndex === 0 });
     this.accounting.spawned(troupe, plan.n);
 
     return plan.n;
@@ -213,7 +215,7 @@ export class WebGPUEngine implements ParticleEngine {
 
   /** Moves up to n members of `from` to `to`; returns how many. */
   private transfer(from: number, to: number, n: number): number {
-    n = this.accounting.transferred(from, to, n, this.simTime);
+    n = this.accounting.transferred(from, to, n);
     if (n === 0) return 0;
 
     this.ops.push({ kind: 'transfer', from, to, n });

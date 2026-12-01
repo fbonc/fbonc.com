@@ -27,12 +27,17 @@ struct Troupe {
   params: array<vec4f, 16>,
 }
 
-const TROUPE_RETIRE: u32 = 63u;  // fading out, then free
+// Width of the band around the view, CSS px: new particles enter from it, and the field extends over it.
+fn offscreen_band(view: vec2f) -> f32 {
+  return 0.1 * max(view.x, view.y);
+}
 
 const NO_BEHAVIOR: u32 = 0xffffu;
 
 const F_ALIVE: u32 = 1u;
 const F_SNAP: u32 = 2u;        // just spawned: take target rgb and size outright, fade alpha in
+const F_ENTER: u32 = 4u;       // just spawned offscreen: its behavior places it on the next update
+const F_LEAVING: u32 = 8u;     // released: freed once out of view
 
 fn troupe_of(c: Ctrl) -> u32 {
   return c.troupeFlags & 0xffffu;

@@ -1,5 +1,8 @@
 export const TROUPE_COUNT = 64;
-export const TROUPE_RETIRE = 63;
+
+/** Seconds a leaving particle gets to get out of view before it fades out where it is. */
+export const LEAVE_TIMEOUT = 8;
+export const LEAVE_FADE = 1;
 
 /** No dispatch case, so the fallback runs. Matches `NO_BEHAVIOR` in shaders/common.wgsl. */
 export const NO_BEHAVIOR = 0xffff;
@@ -21,7 +24,7 @@ export class Troupes {
   private u32 = new Uint32Array(this.data);
   private dirty = true;
 
-  /** Free entries for createTroupe, highest first, so `pop` hands out the lowest. */
+  /** Free entries, highest first, so `pop` hands out the lowest. Troupes and releases share them. */
   private free: number[] = [];
 
   constructor(device: GPUDevice) {
@@ -34,7 +37,7 @@ export class Troupes {
     for (let t = 0; t < TROUPE_COUNT; t++) {
       this.clear(t, 0);
     }
-    for (let t = TROUPE_RETIRE - 1; t >= 0; t--) {
+    for (let t = TROUPE_COUNT - 1; t >= 0; t--) {
       this.free.push(t);
     }
   }

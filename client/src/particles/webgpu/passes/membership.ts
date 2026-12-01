@@ -1,24 +1,18 @@
+import type { Vec2 } from '../../core';
 import { membershipSource } from '../shaders';
 import type { Particles } from '../state/particles';
 
-export type Origin =
-  | { kind: 'rect'; x: number; y: number; w: number; h: number }
-  | { kind: 'disc'; cx: number; cy: number; r: number };
-
 export type MemberOp =
-  | { kind: 'spawn'; troupe: number; n: number; origin: Origin }
-  | { kind: 'transfer'; from: number; to: number; n: number };
+  | { kind: 'spawn'; troupe: number; n: number; inView: boolean }
+  | { kind: 'transfer' | 'release'; from: number; to: number; n: number };
 
 /** One op per uniform entry, at minUniformBufferOffsetAlignment. */
 const OP_STRIDE = 256;
 const OP_SIZE = 48;
 const MAX_BLOCKS = 1024;
 
-// Values of `Op.mode` and `Op.origin` in shaders/membership.wgsl.
-const MODE_SPAWN = 0;
-const MODE_TRANSFER = 1;
-const ORIGIN_RECT = 0;
-const ORIGIN_DISC = 1;
+// Values of `Op.mode` in shaders/membership.wgsl.
+const MODE = { spawn: 0, transfer: 1, release: 2 };
 
 type Pipelines = {
   scanLocal: GPUComputePipeline;
@@ -83,10 +77,10 @@ export class MembershipPass {
     this.allocateOps(16);
   }
 
-  encode(encoder: GPUCommandEncoder, ops: readonly MemberOp[], time: number, seed: number): void {
+  encode(encoder: GPUCommandEncoder, ops: readonly MemberOp[], time: number, seed: number, view: Vec2): void {
     if (!ops.length || this.particles.highWater === 0) return;
 
-    this.writeOps(ops, time, seed);
+    this.writeOps(ops, time, seed, view);
 
     const blocks = Math.ceil(this.particles.highWater / 256);
     const pass = encoder.beginComputePass({ label: 'membership' });
@@ -114,7 +108,7 @@ export class MembershipPass {
   }
 
   /** Laid out as `Op` in shaders/membership.wgsl. */
-  private writeOps(ops: readonly MemberOp[], time: number, seed: number): void {
+  private writeOps(ops: readonly MemberOp[], time: number, seed: number, view: Vec2): void {
     const bytes = ops.length * OP_STRIDE;
     if (bytes > this.staging.byteLength) {
       this.uniforms.destroy();
@@ -128,19 +122,15 @@ export class MembershipPass {
       const w = (k * OP_STRIDE) / 4;
       const spawn = op.kind === 'spawn';
 
-      u32[w + 0] = spawn ? MODE_SPAWN : MODE_TRANSFER;
+      u32[w + 0] = MODE[op.kind];
       u32[w + 1] = spawn ? 0 : op.from;                 // fromTroupe
       u32[w + 2] = spawn ? op.troupe : op.to;           // toTroupe
       u32[w + 3] = op.n;
+      u32[w + 4] = spawn && op.inView ? 1 : 0;
       u32[w + 5] = this.particles.highWater;
       u32[w + 6] = (seed + k * 0x9e3779b9) >>> 0;
       f32[w + 7] = time;
-
-      if (spawn) {
-        const o = op.origin;
-        u32[w + 4] = o.kind === 'rect' ? ORIGIN_RECT : ORIGIN_DISC;
-        f32.set(o.kind === 'rect' ? [o.x, o.y, o.w, o.h] : [o.cx, o.cy, o.r, 0], w + 8);  // geo
-      }
+      f32.set(view, w + 8);
     });
 
     this.device.queue.writeBuffer(this.uniforms, 0, this.staging, 0, bytes);

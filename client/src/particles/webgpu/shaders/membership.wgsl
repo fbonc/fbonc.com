@@ -3,18 +3,17 @@ struct Op {
   fromTroupe: u32,
   toTroupe: u32,
   n: u32,
-  origin: u32,
+  inView: u32,         // spawn across the view and its band instead of only offscreen
   hw: u32,
   seed: u32,
   time: f32,
-  geo: vec4f,          // rect: x, y, w, h · disc: cx, cy, r, _
+  view: vec2f,         // viewport size, CSS px
 }
 
 const MODE_SPAWN: u32 = 0u;
 const MODE_TRANSFER: u32 = 1u;
+const MODE_RELEASE: u32 = 2u;   // a transfer that also marks the particles leaving
 
-const ORIGIN_RECT: u32 = 0u;
-const ORIGIN_DISC: u32 = 1u;
 
 const BLOCK: u32 = 256u;
 
@@ -109,23 +108,27 @@ fn scan_blocks(@builtin(local_invocation_index) li: u32) {
   }
 }
 
-fn spawn_position(i: u32) -> vec2f {
-  let h = hash(op.seed ^ hash(i));
-  let r = vec2f(rand(h), rand(hash(h)));
+// Uniform over the view and its offscreen band, for the first fill.
+fn fill_position(i: u32) -> vec2f {
+  let seed = hash(op.seed ^ hash(i));
+  let r = vec2f(rand(seed), rand(hash(seed)));
+  let band = offscreen_band(op.view);
 
-  if (op.origin == ORIGIN_DISC) {
-    let radius = op.geo.z * sqrt(r.x);
-    let theta = 6.28318530718 * r.y;
-
-    return op.geo.xy + radius * vec2f(cos(theta), sin(theta));
-  }
-
-  return op.geo.xy + r * op.geo.zw;
+  return -band + r * (op.view + 2.0 * band);
 }
 
 fn spawn(i: u32) {
   // At rest and transparent. F_SNAP takes target rgb/size on the first update; alpha fades in.
-  motion[i] = Motion(spawn_position(i), vec2f(0.0), vec2f(0.0));
+  // Outside the first fill, F_ENTER has the troupe's behavior pick the position.
+  var flags = F_ALIVE | F_SNAP;
+  var pos = vec2f(0.0);
+  if (op.inView != 0u) {
+    pos = fill_position(i);
+  } else {
+    flags |= F_ENTER;
+  }
+
+  motion[i] = Motion(pos, vec2f(0.0), vec2f(0.0));
 
   look[i] = Look(
     pack4x8unorm(vec4f(1.0, 1.0, 1.0, 0.0)),
@@ -133,18 +136,16 @@ fn spawn(i: u32) {
     pack2x16float(vec2f(0.0, 2.0)),
   );
 
-  ctrl[i] = Ctrl(op.time, pack_troupe_flags(op.toTroupe, F_ALIVE | F_SNAP));
+  ctrl[i] = Ctrl(op.time, pack_troupe_flags(op.toTroupe, flags));
 }
 
 fn transfer(i: u32) {
-  ctrl[i] = Ctrl(op.time, pack_troupe_flags(op.toTroupe, flags_of(ctrl[i])));
-
-  // Retiring: keep the current color, fade alpha to zero.
-  if (op.toTroupe == TROUPE_RETIRE) {
-    var lk = look[i];
-    lk.colorT = pack4x8unorm(vec4f(unpack4x8unorm(lk.color).rgb, 0.0));
-    look[i] = lk;
+  var flags = flags_of(ctrl[i]);
+  if (op.mode == MODE_RELEASE) {
+    flags |= F_LEAVING;
   }
+
+  ctrl[i] = Ctrl(op.time, pack_troupe_flags(op.toTroupe, flags));
 }
 
 @compute @workgroup_size(256)
