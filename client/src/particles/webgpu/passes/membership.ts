@@ -1,6 +1,6 @@
 import type { Vec2 } from '../../core';
 import { membershipSource } from '../shaders';
-import type { Particles } from '../state/particles';
+import { HARD_MAX_PARTICLES, type Particles } from '../state/particles';
 
 export type MemberOp =
   | { kind: 'spawn'; troupe: number; n: number; inView: boolean }
@@ -9,7 +9,7 @@ export type MemberOp =
 /** One op per uniform entry, at minUniformBufferOffsetAlignment. */
 const OP_STRIDE = 256;
 const OP_SIZE = 48;
-const MAX_BLOCKS = 1024;
+const MAX_BLOCKS = HARD_MAX_PARTICLES / 256;
 
 // Values of `Op.mode` in shaders/membership.wgsl.
 const MODE = { spawn: 0, transfer: 1, release: 2 };
