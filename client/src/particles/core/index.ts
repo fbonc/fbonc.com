@@ -1,3 +1,3 @@
-export type * from './behavior';
+export * from './behavior';
 export type * from './engine';
 export type * from './primitives';

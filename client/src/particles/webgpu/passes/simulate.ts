@@ -1,6 +1,6 @@
 import { simulateSource } from '../shaders';
 import type { Particles } from '../state/particles';
-import type { Troupes } from '../state/troupes';
+import { LEAVE_FADE, LEAVE_TIMEOUT, type Troupes } from '../state/troupes';
 
 export type SimulateFrame = {
   /** Sim seconds at this frame's first substep. */
@@ -14,7 +14,6 @@ export type SimulateFrame = {
 };
 
 const APPEAR_TAU = 0.15;
-const RETIRE_TAU = 0.12;
 
 export class SimulatePass {
   private pipeline?: GPUComputePipeline;
@@ -88,7 +87,8 @@ export class SimulatePass {
     u32[3] = this.particles.highWater;
     u32[4] = frame.seed;
     f32[5] = APPEAR_TAU;
-    f32[6] = RETIRE_TAU;
+    f32[6] = LEAVE_TIMEOUT;
+    f32[7] = LEAVE_FADE;
     f32[8] = frame.view[0];
     f32[9] = frame.view[1];
     this.device.queue.writeBuffer(this.frameBuf, 0, this.frameData);

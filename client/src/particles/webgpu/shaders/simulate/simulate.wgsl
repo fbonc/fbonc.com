@@ -5,8 +5,8 @@ struct Frame {
   hw: u32,
   seed: u32,
   appearTau: f32,      // appearance relaxation, seconds
-  retireTau: f32,      // alpha fade while retiring
-  _pad: u32,
+  leaveTimeout: f32,   // seconds; see LEAVE_TIMEOUT in state/troupes.ts
+  leaveFade: f32,      // seconds; see LEAVE_FADE
   view: vec2f,         // viewport size, CSS px
 }
 
@@ -20,8 +20,24 @@ struct Frame {
 fn dispatch(b: u32, p: Particle, ctx: Ctx, t: u32) -> Out {
   switch b {
     case 0u: { return drift(p, ctx, drift_params(t)); }
+    case 1u: { return leave(p, ctx, leave_params(t)); }
     default: { return behavior_fallback(p, ctx); }
   }
+}
+
+// Where a new particle starts, by its troupe's behavior.
+fn dispatch_enter(b: u32, ctx: Ctx, t: u32, r: vec2f) -> vec2f {
+  switch b {
+    case 0u: { return drift_enter(ctx, drift_params(t), r); }
+    case 1u: { return leave_enter(ctx, leave_params(t), r); }
+    default: { return around_view(ctx.view, r); }
+  }
+}
+
+fn offscreen(p: Particle, view: vec2f) -> bool {
+  let r = p.size * 0.5 + 1.0;
+
+  return any(p.pos < vec2f(-r)) || any(p.pos > view + r);
 }
 
 fn srgb_to_linear(c: vec3f) -> vec3f {
@@ -84,6 +100,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
   let t = troupe_of(c);
   let troupe = troupes[t];
+  let leaving = (flags & F_LEAVING) != 0u;
 
   // A setBehavior since this particle joined counts as its switch too.
   c.switchTime = max(c.switchTime, troupe.switchTime);
@@ -105,6 +122,12 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   var ctx: Ctx;
   ctx.dt = F.dt;
   ctx.view = F.view;
+
+  if ((flags & F_ENTER) != 0u) {
+    let seed = hash(i ^ hash(F.seed ^ 0x5bd1e995u));
+    p.pos = dispatch_enter(troupe.behavior, ctx, t, vec2f(rand(seed), rand(hash(seed))));
+    flags &= ~F_ENTER;
+  }
 
   for (var step = 0u; step < F.steps; step++) {
     let now = F.time + f32(step) * F.dt;
@@ -133,12 +156,13 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
 
-  // Appearance relaxes once per frame.
-  let retiring = t == TROUPE_RETIRE;
-  if (retiring) {
+  // A leaving particle that outstays its timeout fades out where it is.
+  let sinceSwitch = F.time + f32(F.steps) * F.dt - c.switchTime;
+  if (leaving && sinceSwitch > F.leaveTimeout) {
     colorT.a = 0.0;
   }
 
+  // Appearance relaxes once per frame.
   var color = p.color;
   var size = p.size;
   if ((flags & F_SNAP) != 0u) {
@@ -147,12 +171,11 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     flags &= ~F_SNAP;
   }
 
-  let tau = select(F.appearTau, F.retireTau, retiring);
-  let k = 1.0 - exp(-f32(F.steps) * F.dt / tau);
+  let k = 1.0 - exp(-f32(F.steps) * F.dt / F.appearTau);
   color = relax_color(color, colorT, k);
   size = mix(size, sizeT, k);
 
-  if (retiring && color.a < 0.004) {
+  if (leaving && (offscreen(p, F.view) || sinceSwitch > F.leaveTimeout + F.leaveFade)) {
     flags &= ~F_ALIVE;
   }
 

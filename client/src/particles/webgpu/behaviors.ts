@@ -1,29 +1,38 @@
-import type { Behavior, BehaviorParams } from '../core';
+import { BEHAVIOR_DEFAULTS, type Behavior, type Color } from '../core';
 
-type Impl<B extends Behavior> = {
-  /** Its case in `dispatch`, shaders/simulate/simulate.wgsl. */
+type Type = Behavior['type'];
+
+/** A behavior's params with core's defaults filled in; color and size may still be missing. */
+type Resolved<T extends Type> = Omit<Extract<Behavior, { type: T }>, 'type'> & (typeof BEHAVIOR_DEFAULTS)[T];
+
+type Layout<T extends Type> = {
+  /** Its case in `dispatch` and `dispatch_enter`, shaders/simulate/simulate.wgsl. */
   id: number;
 
-  defaults: Required<BehaviorParams[B]>;
-
   /** Floats for the troupe's parameter block, in the order its loader in shaders/behaviors/ reads them. */
-  pack(p: Required<BehaviorParams[B]>): number[];
+  pack(p: Resolved<T>): number[];
 };
 
-const BEHAVIORS: { [B in Behavior]: Impl<B> } = {
-  drift: {
-    id: 0,
-    defaults: { speed: 24, scale: 0.0025, evolve: 0.04, k: 4, color: [0.85, 0.88, 1, 0.3], size: 1.6, margin: 0.1 },
-    pack: (p) => [p.speed, p.scale, p.evolve, p.k, ...p.color, p.size, p.margin],
-  },
+/** Packed for a missing color or size: the shader leaves the particle's own alone. */
+const KEEP = -1;
+
+/** Color then size, as loaders read them. */
+function look(p: { color?: Color; size?: number }): number[] {
+  return [...(p.color ?? [KEEP, KEEP, KEEP, KEEP]), p.size ?? KEEP];
+}
+
+const LAYOUTS: { [T in Type]: Layout<T> } = {
+  drift: { id: 0, pack: (p) => [p.speed, p.scale, p.evolve, p.k, ...look(p)] },
+  leave: { id: 1, pack: (p) => [p.speed] },
 };
 
-/** The behavior's dispatch id and its packed params, defaults filling what `p` leaves out. */
-export function packBehavior<B extends Behavior>(b: B, p: BehaviorParams[B] = {}): { id: number; values: number[] } {
-  const impl: Impl<B> | undefined = BEHAVIORS[b];
-  if (!impl) throw new Error(`unknown behavior "${b}"`);
+/** The behavior's dispatch id and its packed params. */
+export function packBehavior(b: Behavior): { id: number; args: number[] } {
+  const layout = LAYOUTS[b.type] as Layout<Type> | undefined;
+  if (!layout) throw new Error(`unknown behavior "${b.type}"`);
 
-  const given = Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined));
+  const { type, ...params } = b;
+  const given = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
 
-  return { id: impl.id, values: impl.pack({ ...impl.defaults, ...given }) };
+  return { id: layout.id, args: layout.pack({ ...BEHAVIOR_DEFAULTS[type], ...given } as Resolved<Type>) };
 }

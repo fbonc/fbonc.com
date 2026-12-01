@@ -8,15 +8,17 @@ import simulate from './simulate/simulate.wgsl?raw';
 import abi from './simulate/abi.wgsl?raw';
 
 import contain from './lib/contain.wgsl?raw';
+import edges from './lib/edges.wgsl?raw';
 import noise from './lib/noise.wgsl?raw';
 
 import drift from './behaviors/drift.wgsl?raw';
+import leave from './behaviors/leave.wgsl?raw';
 
-const behaviors = { drift } satisfies Record<Behavior, string>;
+const behaviors = { drift, leave } satisfies Record<Behavior['type'], string>;
 
 const join = (...parts: string[]) => parts.join('\n');
 
 export const membershipSource = join(common, membership);
 export const renderSource = join(common, render);
 
-export const simulateSource = join(common, abi, noise, contain, ...Object.values(behaviors), simulate);
+export const simulateSource = join(common, abi, noise, contain, edges, ...Object.values(behaviors), simulate);

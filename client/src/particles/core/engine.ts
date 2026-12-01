@@ -1,17 +1,10 @@
-import type { Behavior, BehaviorParams } from './behavior';
-import type { Rect, Vec2 } from './primitives';
+import type { Behavior } from './behavior';
+import type { Vec2 } from './primitives';
 
 declare const handle: unique symbol;
 
 /** A claim on part of the particle pool. */
 export type TroupeH = { readonly [handle]: 'troupe' };
-
-export type SpawnOrigin =
-  | { at: 'rect'; rect: Rect }                    // appear at rest, uniformly in the rect
-  | { at: 'disc'; center: Vec2; radius: number }; // appear at rest, uniformly in the disc
-
-/** Take members from another troupe, or spawn new particles into free slots. */
-export type Source = TroupeH | { spawn: SpawnOrigin };
 
 export type View = { size: Vec2; dpr: number };
 
@@ -24,13 +17,18 @@ export interface ParticleEngine {
   setView(v: View): void;
 
   createTroupe(name?: string): TroupeH;
+  /** Throws while the troupe has members; release them first. */
   destroyTroupe(t: TroupeH): void;
 
-  /** Sources are tried in order; what they can't supply spawns at the last spawn origin listed. */
-  recruit(t: TroupeH, n: number, from: Source[]): void;
+  /**
+   * Takes members from `from`, in order; the rest are new particles, entering from offscreen where
+   * the troupe's behavior places them. Before the first frame nothing is on screen, so new particles
+   * fade in across the view instead.
+   */
+  recruit(t: TroupeH, n: number, from?: TroupeH[]): void;
 
-  /** Fades n members (default all) out; their slots become free. */
-  release(t: TroupeH, n?: number): void;
+  /** n members (default all) leave moving by `exit`, default `leave`; they are freed once out of view. */
+  release(t: TroupeH, n?: number, exit?: Behavior): void;
 
-  setBehavior<B extends Behavior>(t: TroupeH, b: B, p?: BehaviorParams[B], blendMs?: number): void;
+  setBehavior(t: TroupeH, b: Behavior, blendMs?: number): void;
 }

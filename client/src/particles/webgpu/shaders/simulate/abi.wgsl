@@ -24,11 +24,27 @@ struct Out {
 const WRITE_COLOR: u32 = 1u;
 const WRITE_SIZE: u32 = 2u;
 
+// Sets o's color and size targets, except one packed as keep (negative).
+fn with_look(o: Out, color: vec4f, size: f32) -> Out {
+  var r = o;
+
+  if (color.a >= 0.0) {
+    r.colorTarget = color;
+    r.writes |= WRITE_COLOR;
+  }
+  if (size >= 0.0) {
+    r.sizeTarget = size;
+    r.writes |= WRITE_SIZE;
+  }
+
+  return r;
+}
+
 fn out_default() -> Out {
   return Out(vec2f(0.0), vec4f(0.0), 0.0, 0u);
 }
 
-// What dispatch runs for a troupe with no behavior set, and for retiring particles.
+// What dispatch runs for a troupe with no behavior set.
 fn behavior_fallback(p: Particle, ctx: Ctx) -> Out {
   var o = out_default();
   o.accel = -p.vel * 2.0;
