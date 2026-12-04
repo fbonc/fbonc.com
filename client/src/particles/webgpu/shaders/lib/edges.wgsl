@@ -3,6 +3,11 @@ const EDGE_RIGHT: u32 = 1u;
 const EDGE_TOP: u32 = 2u;
 const EDGE_BOTTOM: u32 = 3u;
 
+// Width of the band around the view, CSS px: new particles enter from it, and the field extends over it.
+fn offscreen_band(view: vec2f) -> f32 {
+  return 0.1 * max(view.x, view.y);
+}
+
 // New particles start at least this far past an edge, CSS px.
 const OFFSCREEN_MIN: f32 = 16.0;
 

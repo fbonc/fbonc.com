@@ -1,10 +1,4 @@
-import type {
-  Behavior,
-  EngineOptions,
-  ParticleEngine,
-  TroupeH,
-  View,
-} from '../core';
+import type { Behavior, ParticleEngine, TroupeH, View } from '../core';
 import { packBehavior } from './behaviors';
 import { Accounting } from './engine/accounting';
 import { STEP, StepClock } from './engine/clock';
@@ -49,13 +43,13 @@ export class WebGPUEngine implements ParticleEngine {
   private simTime = 0;
   private frameIndex = 0;
 
-  async init(canvas: HTMLCanvasElement, opts: EngineOptions): Promise<void> {
+  async init(canvas: HTMLCanvasElement, maxParticles: number): Promise<void> {
     this.gpu = await acquireGpu(canvas);
     this.canvas = canvas;
 
     const { device, format } = this.gpu;
 
-    this.particles = new Particles(device, opts.maxParticles);
+    this.particles = new Particles(device, maxParticles);
     this.troupes = new Troupes(device);
     this.membershipPass = new MembershipPass(device, this.particles);
     this.simulatePass = new SimulatePass(device, this.particles, this.troupes);

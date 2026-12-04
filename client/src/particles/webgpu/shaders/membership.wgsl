@@ -15,7 +15,8 @@ const MODE_TRANSFER: u32 = 1u;
 const MODE_RELEASE: u32 = 2u;   // a transfer that also marks the particles leaving
 
 
-const BLOCK: u32 = 256u;
+// Slots per block: one workgroup, scanned with lib/scan.wgsl.
+const BLOCK: u32 = SCAN_WIDTH;
 
 // Blocks each scan_blocks thread handles: 256 threads × 64 blocks × 256 slots, the HARD_MAX_PARTICLES in state/particles.ts.
 const BLOCKS_PER_THREAD: u32 = 64u;
@@ -26,8 +27,6 @@ const BLOCKS_PER_THREAD: u32 = 64u;
 @group(0) @binding(3) var<storage, read_write> ctrl: array<Ctrl>;
 @group(0) @binding(4) var<storage, read_write> prefix: array<u32>;
 @group(0) @binding(5) var<storage, read_write> blocks: array<u32>;   // per-block offsets
-
-var<workgroup> sh: array<u32, BLOCK>;
 
 fn selected(i: u32) -> bool {
   if (i >= op.hw) {
@@ -44,37 +43,19 @@ fn selected(i: u32) -> bool {
   return alive && troupe_of(c) == op.fromTroupe;
 }
 
-// Inclusive Hillis–Steele scan of sh[0..BLOCK).
-fn scan_shared(li: u32) {
-  for (var off = 1u; off < BLOCK; off <<= 1u) {
-    var add = 0u;
-    if (li >= off) {
-      add = sh[li - off];
-    }
-
-    workgroupBarrier();
-    sh[li] += add;
-    workgroupBarrier();
-  }
-}
-
 @compute @workgroup_size(256)
 fn scan_local(
   @builtin(global_invocation_id) gid: vec3u,
   @builtin(local_invocation_index) li: u32,
   @builtin(workgroup_id) wid: vec3u,
 ) {
-  let v = select(0u, 1u, selected(gid.x));
-  sh[li] = v;
-  workgroupBarrier();
-
-  scan_shared(li);
+  let before = scan_exclusive(li, select(0u, 1u, selected(gid.x)));
 
   if (gid.x < op.hw) {
-    prefix[gid.x] = sh[li] - v;
+    prefix[gid.x] = before;
   }
   if (li == BLOCK - 1u) {
-    blocks[wid.x] = sh[li];
+    blocks[wid.x] = scan_total();
   }
 }
 
@@ -98,11 +79,7 @@ fn scan_blocks(@builtin(local_invocation_index) li: u32) {
   }
 
   // Scan the per-thread sums across the workgroup.
-  sh[li] = sum;
-  workgroupBarrier();
-  scan_shared(li);
-
-  let base = sh[li] - sum;
+  let base = scan_exclusive(li, sum);
   for (var k = 0u; k < BLOCKS_PER_THREAD; k++) {
     let j = li * BLOCKS_PER_THREAD + k;
     if (j < count) {

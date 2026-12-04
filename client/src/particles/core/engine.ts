@@ -8,10 +8,8 @@ export type TroupeH = { readonly [handle]: 'troupe' };
 
 export type View = { size: Vec2; dpr: number };
 
-export type EngineOptions = { maxParticles: number };
-
 export interface ParticleEngine {
-  init(canvas: HTMLCanvasElement, opts: EngineOptions): Promise<void>;  // rejects without support
+  init(canvas: HTMLCanvasElement, maxParticles: number): Promise<void>;  // rejects without support
   dispose(): void;
   frame(nowMs: number): void;
   setView(v: View): void;
