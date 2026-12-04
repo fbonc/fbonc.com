@@ -27,11 +27,6 @@ struct Troupe {
   params: array<vec4f, 16>,
 }
 
-// Width of the band around the view, CSS px: new particles enter from it, and the field extends over it.
-fn offscreen_band(view: vec2f) -> f32 {
-  return 0.1 * max(view.x, view.y);
-}
-
 const NO_BEHAVIOR: u32 = 0xffffu;
 
 const F_ALIVE: u32 = 1u;
@@ -49,17 +44,4 @@ fn flags_of(c: Ctrl) -> u32 {
 
 fn pack_troupe_flags(troupe: u32, flags: u32) -> u32 {
   return (troupe & 0xffffu) | (flags << 16u);
-}
-
-// PCG hash.
-fn hash(v: u32) -> u32 {
-  let s = v * 747796405u + 2891336453u;
-  let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
-
-  return (w >> 22u) ^ w;
-}
-
-// Uniform in [0, 1).
-fn rand(seed: u32) -> f32 {
-  return f32(hash(seed) >> 8u) * (1.0 / 16777216.0);
 }

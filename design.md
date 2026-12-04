@@ -62,7 +62,7 @@ Every method creates one of these, tells a troupe what to do with them, or moves
 ```ts
 interface ParticleEngine {
   // lifecycle, time, view
-  init(canvas: HTMLCanvasElement, opts: { maxParticles: number }): Promise<void>;  // rejects without WebGPU
+  init(canvas: HTMLCanvasElement, maxParticles: number): Promise<void>;  // rejects without WebGPU
   dispose(): void;
   frame(nowMs: number): void;
   setView(v: { size: Vec2; dpr: number; scroll: Vec2 }): void;
@@ -280,7 +280,8 @@ fn orbit(p: Particle, ctx: Ctx, P: OrbitParams) -> Out {
 }
 ```
 
-- **Pure.** A behavior declares no bindings, touches no storage and uses no atomics. It may call the ABI, `rand(seed)` / `hash`, `sample_figure(channel, pos)` (valid if `ctx.hasFigure`), and the shared helpers in `shaders/lib/` (curl noise, containment, …), which are compiled once for all behaviors.
+- **Pure.** A behavior declares no bindings, touches no storage and uses no atomics. It may call the ABI, `sample_figure(channel, pos)` (valid if `ctx.hasFigure`), and the shared helpers in `shaders/lib/`.
+- **Shared code.** `shaders/common.wgsl` describes only the memory every pass shares: the particle and troupe structs, the flags and their accessors. Reusable code lives in `shaders/lib/`, one file per topic: `color` (sRGB, linear and OKLab), `random` (`hash`, `rand`), `noise` (curl noise), `contain` (a soft wall), `edges` (the offscreen band and points past the edges) and `scan` (prefix sums across a workgroup). `shaders/index.ts` joins each `lib/` file into the programs that use it: membership takes `random`, `edges` and `scan`; simulate takes all but `scan`; render takes none. The membership pass's two counting rounds stay in `membership.wgsl` because they read its own buffers; standard WGSL cannot pass a storage buffer to a shared function, so `lib/scan.wgsl` holds the part that needs none, the scan within one workgroup. `assign`'s member gathering will build its own rounds on it.
 - **Params.** Written by hand on both sides, in the same order: `behaviors.ts` gives each behavior a dispatch id and a `pack` that lists its params, with core's defaults filled in, as floats for the troupe slot's 64, and the WGSL loader (`orbit_params(t)`) reads them back into `OrbitParams`. A missing color or size is packed as a negative marker that the shader reads as keep. `pack` lists params explicitly rather than flattening the defaults in key order, so reordering core's objects can never scramble the GPU layout. The compiler checks the TS side against core; keeping it in step with the loader is by eye, like every other struct shared between TS and WGSL. Codegen would only pay for itself with behaviors written by third parties, which the closed vocabulary rules out. Params that arrive untyped (from JSON) are validated by the director, at that boundary.
 - **Names.** The entry point is named after the behavior. All behaviors share one module, so their helper names must not collide.
 - **Dispatch.** The simulate shader is the ABI, the helpers, every behavior, and a hand-written `switch` on behavior ID (matching `id` in `behaviors.ts`) that loads params and calls the entry. It is built once, in `init`; a compile error fails `init`, like any other shader bug.
@@ -588,6 +589,27 @@ These apply to every troupe, and none of them changes the contract.
 | No WebGPU | `init` rejects. The host page shows the static DOM, and text stays visible because handoff never ran |
 | Pool oversubscribed | Rejected when definitions load, by the budget check. At runtime, `recruit` takes only what is free |
 
+## Next step: layouts generated from WGSL
+
+Every struct the CPU writes into a GPU buffer is described twice today: once in WGSL, and once in TypeScript as hand-written strides and offsets. Those are the particle strides in `state/particles.ts`, the troupe header offsets in `state/troupes.ts`, the `Frame` uniform written as `f32[5]`, `f32[6]`, … in `passes/simulate.ts`, the `Op` uniform written as `u32[w + 4]`, `f32.set(view, w + 8)` in `passes/membership.ts`, the `View` uniform array in `passes/render.ts`, and each behavior's `pack` in `behaviors.ts`. Nothing checks that the two agree; a mismatch gives wrong values, not an error. Figures and `assign` will add target, centroid and histogram buffers, so this is the step to take before building them.
+
+**Plan.** WGSL stays the single source of truth, and the TypeScript side is generated from it.
+
+- A script, `scripts/gen-layouts.ts`, run directly by Node (no dependencies), parses the WGSL structs the CPU writes. It handles the subset the engine uses: `f32`, `u32`, `i32`, `vec2f`, `vec4f`, fixed-size arrays and nested structs.
+- It applies WGSL's layout rules itself (each type's alignment and size, struct size rounded up to its largest alignment, array strides) and writes a TypeScript file per shader file. For each struct it gives the size, the field offsets, and a typed write function, e.g. `writeFrame(dst: DataView, at: number, v: { time: number; dt: number; …; view: [number, number] })`. A misspelled or missing field is then a type error, and adding a field to the WGSL struct breaks every write that doesn't set it.
+- The structs it covers are listed in the script: `Frame`, `Op`, `View`, `Troupe`, the particle structs (`Motion`, `Look`, `Ctrl`, for their sizes), and each behavior's params struct.
+- For behavior params, `pack` becomes the generated writer for `DriftParams`, `LeaveParams` and so on, so field order and alignment come from the struct. The WGSL loader (`drift_params(t)`) stays hand-written, directly under its struct in the same file, reading fields in order.
+- Packed fields stay plain `u32`; packing them (four 8-bit color channels into one `u32`) stays manual.
+- The generated files are committed, so reading the code and running tsc need nothing extra. A `--check` mode fails when they are out of date with the WGSL; it runs alongside tsc.
+
+**Why this and not the alternatives.**
+
+- **TypeGPU**: declares layouts once in TypeScript and generates the WGSL. It moves struct definitions out of `.wgsl` files, it is a young library whose API still changes, and it hides the layout rules this project is meant to show an understanding of.
+- **webgpu-utils**: parses WGSL at runtime and sets fields by name. It keeps WGSL as the source, but field names are only checked when the code runs.
+- **A layout check alone**: a test comparing hand-written offsets with the WGSL. Most of the work (parser and layout calculator) is the same as generating, but offsets would still be written by hand.
+
+This is generated code, which the engine otherwise avoids. Its direction makes the difference: it turns WGSL you already write into small, readable TypeScript, rather than producing WGSL you never see, and it removes every hand-copied layout instead of saving a few lines.
+
 ## Stopgaps
 
 Temporary mechanisms that a planned feature replaces. Each is marked `STOPGAP(<feature>)` in the code; building the feature includes deleting everything a `grep` for its tag finds, and its entry here.
@@ -595,6 +617,7 @@ Temporary mechanisms that a planned feature replaces. Each is marked `STOPGAP(<f
 | Tag | What it is now | Why it's a stopgap | Replaced by | Delete when replaced |
 | --- | --- | --- | --- | --- |
 | `readback` | The CPU counts a release's slots free 9.1 s after the release (timeout + fade + margin), and recycles the release's troupe entry at the same time | Most leaving particles are gone in 1–2 s. Spawns soon after a release can't reuse their slots, so the high-water mark grows (and never shrinks), and near maxParticles a recruit can come up short | Per-troupe member counts read back from the GPU through the readback ring: `alive` becomes exact, and an exit's troupe entry is unclaimed when its count reaches 0 | `LEFT_AFTER`, `pendingFree` and `countFreed` in `engine/accounting.ts`; the `exits` list and its loop in `frame()` |
+| `layouts` | Strides, offsets and `pack` functions written by hand in TypeScript to match WGSL structs | Nothing checks them against the WGSL; a mismatch gives wrong values, not an error | Layouts generated from WGSL (see Next step) | The stride constants in `state/particles.ts`; `ENTRY_WORDS`, `PARAMS_AT` and the `H_*` offsets in `state/troupes.ts`; the indexed writes in `SimulatePass.encode()`; `OP_SIZE` and the word offsets in `MembershipPass.writeOps()`; the `View` array in `RenderPass.encode()`; the `pack` functions in `behaviors.ts` |
 
 ## Risks and prototype order
 

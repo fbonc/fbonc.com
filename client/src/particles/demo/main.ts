@@ -1,6 +1,7 @@
 import { createWebGPUEngine } from '../webgpu';
 
-const BACKGROUND = 20_000;
+const MAX_PARTICLES = 250_000;
+const BACKGROUND = 250_000;
 const ACCENT = 5_000;
 const KEY_STEP = 2_000;
 
@@ -8,7 +9,7 @@ const canvas = document.querySelector<HTMLCanvasElement>('#webgpu')!;
 const engine = createWebGPUEngine();
 
 try {
-  await engine.init(canvas, { maxParticles: 250_000 });
+  await engine.init(canvas, MAX_PARTICLES);
 } catch (err) {
   console.warn('particle engine unavailable; showing static page', err);
   throw err;

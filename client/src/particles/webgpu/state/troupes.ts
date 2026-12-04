@@ -7,9 +7,9 @@ export const LEAVE_FADE = 1;
 /** No dispatch case, so the fallback runs. Matches `NO_BEHAVIOR` in shaders/common.wgsl. */
 export const NO_BEHAVIOR = 0xffff;
 
-const ENTRY_WORDS = 68;
 const PARAMS_AT = 4;
 const PARAM_FLOATS = 64;
+const ENTRY_WORDS = PARAMS_AT + PARAM_FLOATS;
 
 // Layout matches `Troupe` in shaders/common.wgsl.
 const H_BEHAVIOR = 0;
