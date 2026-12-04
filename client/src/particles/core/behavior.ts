@@ -11,8 +11,8 @@ export type Drift = {
   scale?: number;   // noise units per px
   evolve?: number;  // noise drift per second
   k?: number;       // how tightly velocity tracks the flow; low values clump
-  color?: Color;
-  size?: number;    // CSS px diameter
+  color?: Color;    // omitted: particles keep theirs
+  size?: number;    // CSS px diameter; omitted: particles keep theirs
 };
 
 /** Out through the nearest edge. */
