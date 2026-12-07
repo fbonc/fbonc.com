@@ -8,7 +8,7 @@ struct DriftParams {
   size: f32,
 }
 
-// Reads what `pack` in behaviors.ts writes, in the same order.
+// Reads what drift's `pack` in state/troupeTable.ts writes, in the same order.
 fn drift_params(t: u32) -> DriftParams {
   let b = troupes[t].params;
 
