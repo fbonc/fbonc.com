@@ -1,6 +1,6 @@
 import { simulateSource } from '../shaders';
 import type { Particles } from '../state/particles';
-import { LEAVE_FADE, LEAVE_TIMEOUT, type Troupes } from '../state/troupes';
+import { LEAVE_FADE, LEAVE_TIMEOUT, type TroupeTable } from '../state/troupeTable';
 
 export type SimulateFrame = {
   /** Sim seconds at this frame's first substep. */
@@ -26,7 +26,7 @@ export class SimulatePass {
   constructor(
     private device: GPUDevice,
     private particles: Particles,
-    troupes: Troupes,
+    troupeTable: TroupeTable,
   ) {
     const storage = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
       binding,
@@ -60,7 +60,7 @@ export class SimulatePass {
         { binding: 1, resource: { buffer: particles.motion } },
         { binding: 2, resource: { buffer: particles.look } },
         { binding: 3, resource: { buffer: particles.ctrl } },
-        { binding: 4, resource: { buffer: troupes.buffer } },
+        { binding: 4, resource: { buffer: troupeTable.buffer } },
       ],
     });
   }

@@ -7,7 +7,7 @@ import { MembershipPass, type MemberOp } from './passes/membership';
 import { RenderPass } from './passes/render';
 import { SimulatePass } from './passes/simulate';
 import { Particles } from './state/particles';
-import { TROUPE_COUNT, Troupes } from './state/troupes';
+import { TROUPE_COUNT, TroupeTable } from './state/troupeTable';
 
 /** What a TroupeH points at. */
 type TroupeRef = { index: number; name?: string; destroyed: boolean };
@@ -25,7 +25,7 @@ export class WebGPUEngine implements ParticleEngine {
   private gpu?: Gpu;
   private canvas?: HTMLCanvasElement;
   private particles!: Particles;
-  private troupes!: Troupes;
+  private troupeTable!: TroupeTable;
   private membershipPass!: MembershipPass;
   private simulatePass!: SimulatePass;
   private renderPass!: RenderPass;
@@ -50,9 +50,9 @@ export class WebGPUEngine implements ParticleEngine {
     const { device, format } = this.gpu;
 
     this.particles = new Particles(device, maxParticles);
-    this.troupes = new Troupes(device);
+    this.troupeTable = new TroupeTable(device);
     this.membershipPass = new MembershipPass(device, this.particles);
-    this.simulatePass = new SimulatePass(device, this.particles, this.troupes);
+    this.simulatePass = new SimulatePass(device, this.particles, this.troupeTable);
     this.renderPass = new RenderPass(device, format, this.particles);
 
     await this.simulatePass.build();
@@ -64,7 +64,7 @@ export class WebGPUEngine implements ParticleEngine {
     this.membershipPass.destroy();
     this.simulatePass.destroy();
     this.renderPass.destroy();
-    this.troupes.destroy();
+    this.troupeTable.destroy();
     this.particles.destroy();
     this.gpu.device.destroy();
 
@@ -80,7 +80,7 @@ export class WebGPUEngine implements ParticleEngine {
     const seed = Math.imul(++this.frameIndex, 0x9e3779b9) >>> 0;
     const canvas = this.canvas!;
 
-    this.troupes.upload(device.queue);
+    this.troupeTable.upload(device.queue);
 
     this.membershipPass.encode(encoder, this.ops.splice(0), this.simTime, seed, this.view.size);
     this.simulatePass.encode(encoder, { time: this.simTime, dt: STEP, steps, seed, view: this.view.size });
@@ -97,7 +97,7 @@ export class WebGPUEngine implements ParticleEngine {
     this.accounting.countFreed(this.simTime);
 
     while (this.exits.length && this.exits[0].at <= this.simTime) {
-      this.troupes.unclaim(this.exits.shift()!.troupe);
+      this.troupeTable.unclaim(this.exits.shift()!.troupe);
     }
   }
 
@@ -113,12 +113,12 @@ export class WebGPUEngine implements ParticleEngine {
   createTroupe(name?: string): TroupeH {
     if (!this.gpu) throw new Error('createTroupe before init');
 
-    const index = this.troupes.claim();
+    const index = this.troupeTable.claim();
     if (index === undefined) {
       throw new RangeError(`all ${TROUPE_COUNT} troupe entries are in use`);
     }
 
-    this.troupes.clear(index, this.simTime);
+    this.troupeTable.clear(index, this.simTime);
 
     const ref: TroupeRef = { index, name, destroyed: false };
 
@@ -132,7 +132,7 @@ export class WebGPUEngine implements ParticleEngine {
     }
 
     ref.destroyed = true;
-    this.troupes.unclaim(ref.index);
+    this.troupeTable.unclaim(ref.index);
   }
 
   recruit(t: TroupeH, n: number, from: TroupeH[] = []): void {
@@ -167,13 +167,13 @@ export class WebGPUEngine implements ParticleEngine {
     if (count === 0) return;
 
     // Leaving particles belong to no troupe, so the exit runs in a troupe entry of its own.
-    const exitTroupe = this.troupes.claim();
+    const exitTroupe = this.troupeTable.claim();
     if (exitTroupe === undefined) {
       throw new RangeError(`all ${TROUPE_COUNT} troupe entries are in use`);
     }
 
     const { id, args } = packBehavior(exit);
-    this.troupes.setBehavior(exitTroupe, id, args, this.simTime, EXIT_BLEND_MS);
+    this.troupeTable.setBehavior(exitTroupe, id, args, this.simTime, EXIT_BLEND_MS);
 
     this.ops.push({ kind: 'release', from, to: exitTroupe, n: count });
     this.exits.push({ troupe: exitTroupe, at: this.accounting.released(from, count, this.simTime) });
@@ -183,7 +183,7 @@ export class WebGPUEngine implements ParticleEngine {
     const ref = this.ref(t);
     const { id, args: values } = packBehavior(b);
 
-    this.troupes.setBehavior(ref.index, id, values, this.simTime, blendMs);
+    this.troupeTable.setBehavior(ref.index, id, values, this.simTime, blendMs);
   }
 
   private ref(t: TroupeH): TroupeRef {

@@ -5,7 +5,7 @@ struct Frame {
   hw: u32,
   seed: u32,
   appearTau: f32,      // appearance relaxation, seconds
-  leaveTimeout: f32,   // seconds; see LEAVE_TIMEOUT in state/troupes.ts
+  leaveTimeout: f32,   // seconds; see LEAVE_TIMEOUT in state/troupeTable.ts
   leaveFade: f32,      // seconds; see LEAVE_FADE
   view: vec2f,         // viewport size, CSS px
 }
