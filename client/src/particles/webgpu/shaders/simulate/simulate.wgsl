@@ -16,7 +16,7 @@ struct Frame {
 @group(0) @binding(3) var<storage, read_write> ctrl: array<Ctrl>;
 @group(0) @binding(4) var<storage, read> troupes: array<Troupe, 64>;
 
-// Case ids match `id` in behaviors.ts.
+// Case ids match `id` in state/troupeTable.ts.
 fn dispatch(b: u32, p: Particle, ctx: Ctx, t: u32) -> Out {
   switch b {
     case 0u: { return drift(p, ctx, drift_params(t)); }

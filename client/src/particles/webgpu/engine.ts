@@ -1,5 +1,4 @@
 import type { Behavior, ParticleEngine, TroupeH, View } from '../core';
-import { packBehavior } from './behaviors';
 import { Accounting } from './engine/accounting';
 import { STEP, StepClock } from './engine/clock';
 import { acquireGpu, type Gpu } from './engine/device';
@@ -36,7 +35,7 @@ export class WebGPUEngine implements ParticleEngine {
   /** Sent to the GPU, in call order, at the next frame. */
   private ops: MemberOp[] = [];
 
-  /** Troupe entries running a release's exit, and when its particles are surely gone. STOPGAP(readback). */
+  /** Troupe table rows running a release's exit, and when that release's particles are surely gone. STOPGAP(readback). */
   private exits: { troupe: number; at: number }[] = [];
 
   private view: View = { size: [1, 1], dpr: 1 };
@@ -115,7 +114,7 @@ export class WebGPUEngine implements ParticleEngine {
 
     const index = this.troupeTable.claim();
     if (index === undefined) {
-      throw new RangeError(`all ${TROUPE_COUNT} troupe entries are in use`);
+      throw new RangeError(`the troupe table is full: all ${TROUPE_COUNT} rows are in use`);
     }
 
     this.troupeTable.clear(index, this.simTime);
@@ -166,24 +165,20 @@ export class WebGPUEngine implements ParticleEngine {
     const count = Math.min(n ?? Infinity, this.accounting.membersOf(from));
     if (count === 0) return;
 
-    // Leaving particles belong to no troupe, so the exit runs in a troupe entry of its own.
+    // Leaving particles belong to no troupe, so the exit behavior runs in a troupe table row of its own.
     const exitTroupe = this.troupeTable.claim();
     if (exitTroupe === undefined) {
-      throw new RangeError(`all ${TROUPE_COUNT} troupe entries are in use`);
+      throw new RangeError(`the troupe table is full: all ${TROUPE_COUNT} rows are in use`);
     }
 
-    const { id, args } = packBehavior(exit);
-    this.troupeTable.setBehavior(exitTroupe, id, args, this.simTime, EXIT_BLEND_MS);
+    this.troupeTable.setBehavior(exitTroupe, exit, this.simTime, EXIT_BLEND_MS);
 
     this.ops.push({ kind: 'release', from, to: exitTroupe, n: count });
     this.exits.push({ troupe: exitTroupe, at: this.accounting.released(from, count, this.simTime) });
   }
 
   setBehavior(t: TroupeH, b: Behavior, blendMs = 0): void {
-    const ref = this.ref(t);
-    const { id, args: values } = packBehavior(b);
-
-    this.troupeTable.setBehavior(ref.index, id, values, this.simTime, blendMs);
+    this.troupeTable.setBehavior(this.ref(t).index, b, this.simTime, blendMs);
   }
 
   private ref(t: TroupeH): TroupeRef {
