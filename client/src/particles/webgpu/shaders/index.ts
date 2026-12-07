@@ -23,5 +23,4 @@ const join = (...parts: string[]) => parts.join('\n');
 
 export const membershipSource = join(common, random, edges, scan, membership);
 export const renderSource = join(common, render);
-
 export const simulateSource = join(common, random, color, noise, contain, edges, abi, ...Object.values(behaviors), simulate);

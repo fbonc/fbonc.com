@@ -16,7 +16,7 @@ const H_BEHAVIOR = 0;
 const H_SWITCH_TIME = 1;
 const H_BLEND_TAU = 2;
 
-export class Troupes {
+export class TroupeTable {
   readonly buffer: GPUBuffer;
 
   private data = new ArrayBuffer(TROUPE_COUNT * ENTRY_WORDS * 4);
@@ -29,7 +29,7 @@ export class Troupes {
 
   constructor(device: GPUDevice) {
     this.buffer = device.createBuffer({
-      label: 'troupes',
+      label: 'troupe table',
       size: this.data.byteLength,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
     });

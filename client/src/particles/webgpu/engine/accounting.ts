@@ -1,4 +1,4 @@
-import { LEAVE_FADE, LEAVE_TIMEOUT, TROUPE_COUNT } from '../state/troupes';
+import { LEAVE_FADE, LEAVE_TIMEOUT, TROUPE_COUNT } from '../state/troupeTable';
 
 // STOPGAP(readback): the GPU frees leaving particles without telling the CPU, so the CPU assumes the
 // worst case: a release's slots count as free only once its timeout and fade have surely passed. Most
