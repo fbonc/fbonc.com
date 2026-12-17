@@ -140,3 +140,5 @@ vite.config.ts.timestamp-*
 
 .claude
 .DS_Store
+
+.worktrees/
