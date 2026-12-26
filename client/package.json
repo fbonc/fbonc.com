@@ -18,13 +18,15 @@
     "preview": "vite preview",
     "dev": "vite",
     "build": "vite build",
-    "check": "tsc --noEmit"
+    "check": "node scripts/genLayouts.ts --check && tsc --noEmit",
+    "layouts": "node scripts/genLayouts.ts"
   },
   "devDependencies": {
     "@webgpu/types": "^0.1.72",
     "tailwindcss": "^4.3.0",
     "typescript": "^7.0.2",
-    "vite": "^8.0.16"
+    "vite": "^8.0.16",
+    "wgsl_reflect": "^1.8.0"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.0",

@@ -1,5 +1,6 @@
 import type { Vec2 } from '../../core';
 import { membershipSource } from '../shaders';
+import * as wgsl from '../shaders/layouts';
 import { HARD_MAX_PARTICLES, type Particles } from '../state/particles';
 
 export type MemberOp =
@@ -8,7 +9,6 @@ export type MemberOp =
 
 /** One op per uniform entry, at minUniformBufferOffsetAlignment. */
 const OP_STRIDE = 256;
-const OP_SIZE = 48;
 const MAX_BLOCKS = HARD_MAX_PARTICLES / 256;
 
 // Values of `Op.mode` in shaders/membership.wgsl.
@@ -107,7 +107,6 @@ export class MembershipPass {
     this.prefix.destroy();
   }
 
-  /** Laid out as `Op` in shaders/membership.wgsl. */
   private writeOps(ops: readonly MemberOp[], time: number, seed: number, view: Vec2): void {
     const bytes = ops.length * OP_STRIDE;
     if (bytes > this.staging.byteLength) {
@@ -115,22 +114,22 @@ export class MembershipPass {
       this.allocateOps(2 ** Math.ceil(Math.log2(ops.length)));
     }
 
-    const u32 = new Uint32Array(this.staging);
-    const f32 = new Float32Array(this.staging);
+    const dst = new DataView(this.staging);
 
     ops.forEach((op, k) => {
-      const w = (k * OP_STRIDE) / 4;
       const spawn = op.kind === 'spawn';
 
-      u32[w + 0] = MODE[op.kind];
-      u32[w + 1] = spawn ? 0 : op.from;                 // fromTroupe
-      u32[w + 2] = spawn ? op.troupe : op.to;           // toTroupe
-      u32[w + 3] = op.n;
-      u32[w + 4] = spawn && op.inView ? 1 : 0;
-      u32[w + 5] = this.particles.highWater;
-      u32[w + 6] = (seed + k * 0x9e3779b9) >>> 0;
-      f32[w + 7] = time;
-      f32.set(view, w + 8);
+      wgsl.writeOp(dst, k * OP_STRIDE, {
+        mode: MODE[op.kind],
+        fromTroupe: spawn ? 0 : op.from,
+        toTroupe: spawn ? op.troupe : op.to,
+        n: op.n,
+        inView: spawn && op.inView ? 1 : 0,
+        hw: this.particles.highWater,
+        seed: (seed + k * 0x9e3779b9) >>> 0,
+        time,
+        view,
+      });
     });
 
     this.device.queue.writeBuffer(this.uniforms, 0, this.staging, 0, bytes);
@@ -149,7 +148,7 @@ export class MembershipPass {
       label: 'membership',
       layout: this.layout,
       entries: [
-        { binding: 0, resource: { buffer: this.uniforms, size: OP_SIZE } },
+        { binding: 0, resource: { buffer: this.uniforms, size: wgsl.OP.size } },
         { binding: 1, resource: { buffer: this.particles.motion } },
         { binding: 2, resource: { buffer: this.particles.look } },
         { binding: 3, resource: { buffer: this.particles.ctrl } },

@@ -1,7 +1,4 @@
-// Layouts match `Motion`, `Look` and `Ctrl` in shaders/common.wgsl.
-export const MOTION_STRIDE = 24;
-export const LOOK_STRIDE = 12;
-export const CTRL_STRIDE = 8;
+import * as wgsl from '../shaders/layouts';
 
 /**
  * The block scan in shaders/membership.wgsl handles at most 16384 blocks of 256. At this size the motion
@@ -29,9 +26,9 @@ export class Particles {
       usage: GPUBufferUsage.STORAGE,
     });
 
-    this.motion = buffer('motion', MOTION_STRIDE);
-    this.look = buffer('look', LOOK_STRIDE);
-    this.ctrl = buffer('ctrl', CTRL_STRIDE);
+    this.motion = buffer('motion', wgsl.MOTION.size);
+    this.look = buffer('look', wgsl.LOOK.size);
+    this.ctrl = buffer('ctrl', wgsl.CTRL.size);
   }
 
   destroy(): void {

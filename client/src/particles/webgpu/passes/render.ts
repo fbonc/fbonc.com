@@ -1,4 +1,5 @@
 import { renderSource } from '../shaders';
+import * as wgsl from '../shaders/layouts';
 import type { Particles } from '../state/particles';
 
 export type RenderView = {
@@ -18,6 +19,7 @@ const PREMULTIPLIED: GPUBlendComponent = {
 export class RenderPass {
   private pipeline: GPURenderPipeline;
   private viewBuf: GPUBuffer;
+  private viewData = new DataView(new ArrayBuffer(wgsl.VIEW.size));
   private bindGroup: GPUBindGroup;
 
   constructor(private device: GPUDevice, format: GPUTextureFormat, private particles: Particles) {
@@ -37,7 +39,7 @@ export class RenderPass {
 
     this.viewBuf = device.createBuffer({
       label: 'render view',
-      size: 32,
+      size: wgsl.VIEW.size,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
 
@@ -54,12 +56,12 @@ export class RenderPass {
   }
 
   encode(encoder: GPUCommandEncoder, target: GPUTextureView, view: RenderView): void {
-    // Matches `View` in shaders/render.wgsl.
-    this.device.queue.writeBuffer(this.viewBuf, 0, new Float32Array([
-      view.cssWidth, view.cssHeight,
-      view.pxWidth, view.pxHeight,
-      view.dpr, 0, 0, 0,
-    ]));
+    wgsl.writeView(this.viewData, 0, {
+      css: [view.cssWidth, view.cssHeight],
+      px: [view.pxWidth, view.pxHeight],
+      dpr: view.dpr,
+    });
+    this.device.queue.writeBuffer(this.viewBuf, 0, this.viewData);
 
     const pass = encoder.beginRenderPass({
       label: 'render',

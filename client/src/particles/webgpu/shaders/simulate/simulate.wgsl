@@ -16,28 +16,28 @@ struct Frame {
 @group(0) @binding(3) var<storage, read_write> ctrl: array<Ctrl>;
 @group(0) @binding(4) var<storage, read> troupes: array<Troupe, 64>;
 
-// Case ids match `id` in state/troupeTable.ts.
-fn dispatch(b: u32, p: Particle, ctx: Ctx, t: u32) -> Out {
-  switch b {
-    case 0u: { return drift(p, ctx, drift_params(t)); }
-    case 1u: { return leave(p, ctx, leave_params(t)); }
-    default: { return behavior_fallback(p, ctx); }
+// Case ids match `BEHAVIOR_IDS` in state/troupeTable.ts.
+fn dispatch(behavior: u32, particle: Particle, ctx: Ctx, troupeIndex: u32) -> Out {
+  switch behavior {
+    case 0u: { return drift(particle, ctx, drift_params(troupeIndex)); }
+    case 1u: { return leave(particle, ctx, leave_params(troupeIndex)); }
+    default: { return behavior_fallback(particle, ctx); }
   }
 }
 
 // Where a new particle starts, by its troupe's behavior.
-fn dispatch_enter(b: u32, ctx: Ctx, t: u32, r: vec2f) -> vec2f {
-  switch b {
-    case 0u: { return drift_enter(ctx, drift_params(t), r); }
-    case 1u: { return leave_enter(ctx, leave_params(t), r); }
+fn dispatch_enter(behavior: u32, ctx: Ctx, troupeIndex: u32, r: vec2f) -> vec2f {
+  switch behavior {
+    case 0u: { return drift_enter(ctx, drift_params(troupeIndex), r); }
+    case 1u: { return leave_enter(ctx, leave_params(troupeIndex), r); }
     default: { return around_view(ctx.view, r); }
   }
 }
 
-fn offscreen(p: Particle, view: vec2f) -> bool {
-  let r = p.size * 0.5 + 1.0;
+fn offscreen(particle: Particle, view: vec2f) -> bool {
+  let r = particle.size * 0.5 + 1.0;
 
-  return any(p.pos < vec2f(-r)) || any(p.pos > view + r);
+  return any(particle.pos < vec2f(-r)) || any(particle.pos > view + r);
 }
 
 fn relax_color(cur: vec4f, tgt: vec4f, k: f32) -> vec4f {
@@ -60,29 +60,29 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     return;
   }
 
-  var c = ctrl[i];
-  var flags = flags_of(c);
+  var control = ctrl[i];
+  var flags = flags_of(control);
   if ((flags & F_ALIVE) == 0u) {
     return;
   }
 
-  let t = troupe_of(c);
-  let troupe = troupes[t];
+  let troupeIndex = troupe_of(control);
+  let troupe = troupes[troupeIndex];
   let leaving = (flags & F_LEAVING) != 0u;
 
   // A setBehavior since this particle joined counts as its switch too.
-  c.switchTime = max(c.switchTime, troupe.switchTime);
+  control.switchTime = max(control.switchTime, troupe.switchTime);
 
   var m = motion[i];
   let lk = look[i];
   let sizes = unpack2x16float(lk.size);
 
-  var p: Particle;
-  p.pos = m.pos;
-  p.vel = m.vel;
-  p.color = unpack4x8unorm(lk.color);
-  p.size = sizes.x;
-  p.index = i;
+  var particle: Particle;
+  particle.pos = m.pos;
+  particle.vel = m.vel;
+  particle.color = unpack4x8unorm(lk.color);
+  particle.size = sizes.x;
+  particle.index = i;
 
   var colorT = unpack4x8unorm(lk.colorT);
   var sizeT = sizes.y;
@@ -93,17 +93,17 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
   if ((flags & F_ENTER) != 0u) {
     let seed = hash(i ^ hash(F.seed ^ 0x5bd1e995u));
-    p.pos = dispatch_enter(troupe.behavior, ctx, t, vec2f(rand(seed), rand(hash(seed))));
+    particle.pos = dispatch_enter(troupe.behavior, ctx, troupeIndex, vec2f(rand(seed), rand(hash(seed))));
     flags &= ~F_ENTER;
   }
 
   for (var step = 0u; step < F.steps; step++) {
     let now = F.time + f32(step) * F.dt;
     ctx.time = now;
-    ctx.sinceSwitch = max(now - c.switchTime, 0.0);
+    ctx.sinceSwitch = max(now - control.switchTime, 0.0);
     ctx.seed = hash(i ^ hash(F.seed + step));
 
-    let o = dispatch(troupe.behavior, p, ctx, t);
+    let o = dispatch(troupe.behavior, particle, ctx, troupeIndex);
 
     // Ease from the last applied acceleration during the switch window.
     var a = o.accel;
@@ -112,8 +112,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     }
 
     // Semi-implicit Euler.
-    p.vel += a * F.dt;
-    p.pos += p.vel * F.dt;
+    particle.vel += a * F.dt;
+    particle.pos += particle.vel * F.dt;
     m.acc = a;
 
     if ((o.writes & WRITE_COLOR) != 0u) {
@@ -125,14 +125,14 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
 
   // A leaving particle that outstays its timeout fades out where it is.
-  let sinceSwitch = F.time + f32(F.steps) * F.dt - c.switchTime;
+  let sinceSwitch = F.time + f32(F.steps) * F.dt - control.switchTime;
   if (leaving && sinceSwitch > F.leaveTimeout) {
     colorT.a = 0.0;
   }
 
   // Appearance relaxes once per frame.
-  var color = p.color;
-  var size = p.size;
+  var color = particle.color;
+  var size = particle.size;
   if ((flags & F_SNAP) != 0u) {
     color = vec4f(colorT.rgb, color.a);
     size = sizeT;
@@ -143,16 +143,16 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   color = relax_color(color, colorT, k);
   size = mix(size, sizeT, k);
 
-  if (leaving && (offscreen(p, F.view) || sinceSwitch > F.leaveTimeout + F.leaveFade)) {
+  if (leaving && (offscreen(particle, F.view) || sinceSwitch > F.leaveTimeout + F.leaveFade)) {
     flags &= ~F_ALIVE;
   }
 
-  m.pos = p.pos;
-  m.vel = p.vel;
+  m.pos = particle.pos;
+  m.vel = particle.vel;
   motion[i] = m;
 
   look[i] = Look(pack4x8unorm(color), pack4x8unorm(colorT), pack2x16float(vec2f(size, sizeT)));
 
-  c.troupeFlags = pack_troupe_flags(t, flags);
-  ctrl[i] = c;
+  control.troupeFlags = pack_troupe_flags(troupeIndex, flags);
+  ctrl[i] = control;
 }

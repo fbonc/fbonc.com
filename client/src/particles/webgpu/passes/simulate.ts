@@ -1,4 +1,5 @@
 import { simulateSource } from '../shaders';
+import * as wgsl from '../shaders/layouts';
 import type { Particles } from '../state/particles';
 import { LEAVE_FADE, LEAVE_TIMEOUT, type TroupeTable } from '../state/troupeTable';
 
@@ -21,7 +22,7 @@ export class SimulatePass {
   private bindGroup: GPUBindGroup;
 
   private frameBuf: GPUBuffer;
-  private frameData = new ArrayBuffer(48);
+  private frameData = new DataView(new ArrayBuffer(wgsl.FRAME.size));
 
   constructor(
     private device: GPUDevice,
@@ -48,7 +49,7 @@ export class SimulatePass {
 
     this.frameBuf = device.createBuffer({
       label: 'simulate frame',
-      size: 48,
+      size: wgsl.FRAME.size,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
 
@@ -78,19 +79,17 @@ export class SimulatePass {
   encode(encoder: GPUCommandEncoder, frame: SimulateFrame): void {
     if (!this.pipeline || frame.steps === 0 || this.particles.highWater === 0) return;
 
-    // Matches `Frame` in shaders/simulate.wgsl.
-    const f32 = new Float32Array(this.frameData);
-    const u32 = new Uint32Array(this.frameData);
-    f32[0] = frame.time;
-    f32[1] = frame.dt;
-    u32[2] = frame.steps;
-    u32[3] = this.particles.highWater;
-    u32[4] = frame.seed;
-    f32[5] = APPEAR_TAU;
-    f32[6] = LEAVE_TIMEOUT;
-    f32[7] = LEAVE_FADE;
-    f32[8] = frame.view[0];
-    f32[9] = frame.view[1];
+    wgsl.writeFrame(this.frameData, 0, {
+      time: frame.time,
+      dt: frame.dt,
+      steps: frame.steps,
+      hw: this.particles.highWater,
+      seed: frame.seed,
+      appearTau: APPEAR_TAU,
+      leaveTimeout: LEAVE_TIMEOUT,
+      leaveFade: LEAVE_FADE,
+      view: frame.view,
+    });
     this.device.queue.writeBuffer(this.frameBuf, 0, this.frameData);
 
     const pass = encoder.beginComputePass({ label: 'simulate' });

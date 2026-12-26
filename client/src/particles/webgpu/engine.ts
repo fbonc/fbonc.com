@@ -124,8 +124,8 @@ export class WebGPUEngine implements ParticleEngine {
     return ref as unknown as TroupeH;
   }
 
-  destroyTroupe(t: TroupeH): void {
-    const ref = this.ref(t);
+  destroyTroupe(troupe: TroupeH): void {
+    const ref = this.ref(troupe);
     if (this.accounting.membersOf(ref.index) > 0) {
       throw new Error(`troupe ${ref.name ?? ref.index} still has members; release them first`);
     }
@@ -134,10 +134,10 @@ export class WebGPUEngine implements ParticleEngine {
     this.troupeTable.unclaim(ref.index);
   }
 
-  recruit(t: TroupeH, n: number, from: TroupeH[] = []): void {
+  recruit(troupe: TroupeH, n: number, from: TroupeH[] = []): void {
     checkCount(n);
 
-    const to = this.ref(t);
+    const to = this.ref(troupe);
     const sources = from.map((s) => {
       const source = this.ref(s);
       if (source === to) throw new Error('a troupe cannot recruit from itself');
@@ -158,10 +158,10 @@ export class WebGPUEngine implements ParticleEngine {
     }
   }
 
-  release(t: TroupeH, n?: number, exit: Behavior = { type: 'leave' }): void {
+  release(troupe: TroupeH, n?: number, exit: Behavior = { type: 'leave' }): void {
     if (n !== undefined) checkCount(n);
 
-    const from = this.ref(t).index;
+    const from = this.ref(troupe).index;
     const count = Math.min(n ?? Infinity, this.accounting.membersOf(from));
     if (count === 0) return;
 
@@ -177,12 +177,12 @@ export class WebGPUEngine implements ParticleEngine {
     this.exits.push({ troupe: exitTroupe, at: this.accounting.released(from, count, this.simTime) });
   }
 
-  setBehavior(t: TroupeH, b: Behavior, blendMs = 0): void {
-    this.troupeTable.setBehavior(this.ref(t).index, b, this.simTime, blendMs);
+  setBehavior(troupe: TroupeH, behavior: Behavior, blendMs = 0): void {
+    this.troupeTable.setBehavior(this.ref(troupe).index, behavior, this.simTime, blendMs);
   }
 
-  private ref(t: TroupeH): TroupeRef {
-    const ref = t as unknown as TroupeRef;
+  private ref(troupe: TroupeH): TroupeRef {
+    const ref = troupe as unknown as TroupeRef;
     if (ref.destroyed) {
       throw new Error(`troupe ${ref.name ?? ref.index} was destroyed`);
     }

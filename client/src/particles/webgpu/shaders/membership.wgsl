@@ -33,14 +33,14 @@ fn selected(i: u32) -> bool {
     return false;
   }
 
-  let c = ctrl[i];
-  let alive = (flags_of(c) & F_ALIVE) != 0u;
+  let control = ctrl[i];
+  let alive = (flags_of(control) & F_ALIVE) != 0u;
 
   if (op.mode == MODE_SPAWN) {
     return !alive;
   }
 
-  return alive && troupe_of(c) == op.fromTroupe;
+  return alive && troupe_of(control) == op.fromTroupe;
 }
 
 @compute @workgroup_size(256)

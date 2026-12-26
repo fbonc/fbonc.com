@@ -45,9 +45,9 @@ fn out_default() -> Out {
 }
 
 // What dispatch runs for a troupe with no behavior set.
-fn behavior_fallback(p: Particle, ctx: Ctx) -> Out {
+fn behavior_fallback(particle: Particle, ctx: Ctx) -> Out {
   var o = out_default();
-  o.accel = -p.vel * 2.0;
+  o.accel = -particle.vel * 2.0;
 
   return o;
 }

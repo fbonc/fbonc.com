@@ -16,17 +16,17 @@ export interface ParticleEngine {
 
   createTroupe(name?: string): TroupeH;
   /** Throws while the troupe has members; release them first. */
-  destroyTroupe(t: TroupeH): void;
+  destroyTroupe(troupe: TroupeH): void;
 
   /**
    * Takes members from `from`, in order; the rest are new particles, entering from offscreen where
    * the troupe's behavior places them. Before the first frame nothing is on screen, so new particles
    * fade in across the view instead.
    */
-  recruit(t: TroupeH, n: number, from?: TroupeH[]): void;
+  recruit(troupe: TroupeH, n: number, from?: TroupeH[]): void;
 
   /** n members (default all) leave moving by `exit`, default `leave`; they are freed once out of view. */
-  release(t: TroupeH, n?: number, exit?: Behavior): void;
+  release(troupe: TroupeH, n?: number, exit?: Behavior): void;
 
-  setBehavior(t: TroupeH, b: Behavior, blendMs?: number): void;
+  setBehavior(troupe: TroupeH, behavior: Behavior, blendMs?: number): void;
 }

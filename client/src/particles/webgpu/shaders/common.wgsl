@@ -34,12 +34,12 @@ const F_SNAP: u32 = 2u;        // just spawned: take target rgb and size outrigh
 const F_ENTER: u32 = 4u;       // just spawned offscreen: its behavior places it on the next update
 const F_LEAVING: u32 = 8u;     // released: freed once out of view
 
-fn troupe_of(c: Ctrl) -> u32 {
-  return c.troupeFlags & 0xffffu;
+fn troupe_of(control: Ctrl) -> u32 {
+  return control.troupeFlags & 0xffffu;
 }
 
-fn flags_of(c: Ctrl) -> u32 {
-  return c.troupeFlags >> 16u;
+fn flags_of(control: Ctrl) -> u32 {
+  return control.troupeFlags >> 16u;
 }
 
 fn pack_troupe_flags(troupe: u32, flags: u32) -> u32 {
