@@ -1,7 +1,7 @@
 import { createWebGPUEngine } from '../webgpu';
 
-const MAX_PARTICLES = 250_000;
-const BACKGROUND = 250_000;
+const MAX_PARTICLES = 300_000;
+const BACKGROUND = 200_000;
 const ACCENT = 5_000;
 const KEY_STEP = 2_000;
 
