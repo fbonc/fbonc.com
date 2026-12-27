@@ -28,6 +28,7 @@ export class SimulatePass {
     private device: GPUDevice,
     private particles: Particles,
     troupeTable: TroupeTable,
+    private troupeCounts: GPUBuffer,
   ) {
     const storage = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
       binding,
@@ -43,6 +44,7 @@ export class SimulatePass {
         storage(2, 'storage'),            // look
         storage(3, 'storage'),            // ctrl
         storage(4, 'read-only-storage'),  // troupes
+        storage(5, 'storage'),            // troupe counts
       ],
     });
     this.pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindLayout] });
@@ -62,6 +64,7 @@ export class SimulatePass {
         { binding: 2, resource: { buffer: particles.look } },
         { binding: 3, resource: { buffer: particles.ctrl } },
         { binding: 4, resource: { buffer: troupeTable.buffer } },
+        { binding: 5, resource: { buffer: troupeCounts } },
       ],
     });
   }
@@ -76,8 +79,9 @@ export class SimulatePass {
     });
   }
 
-  encode(encoder: GPUCommandEncoder, frame: SimulateFrame): void {
-    if (!this.pipeline || frame.steps === 0 || this.particles.highWater === 0) return;
+  /** Returns whether it ran, and so whether the troupe counts are this frame's. */
+  encode(encoder: GPUCommandEncoder, frame: SimulateFrame): boolean {
+    if (!this.pipeline || frame.steps === 0 || this.particles.highWater === 0) return false;
 
     wgsl.writeFrame(this.frameData, 0, {
       time: frame.time,
@@ -92,11 +96,15 @@ export class SimulatePass {
     });
     this.device.queue.writeBuffer(this.frameBuf, 0, this.frameData);
 
+    encoder.clearBuffer(this.troupeCounts);
+
     const pass = encoder.beginComputePass({ label: 'simulate' });
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(0, this.bindGroup);
     pass.dispatchWorkgroups(Math.ceil(this.particles.highWater / 256));
     pass.end();
+
+    return true;
   }
 
   destroy(): void {

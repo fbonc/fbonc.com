@@ -2,6 +2,7 @@ import type { Behavior, ParticleEngine, TroupeH, View } from '../core';
 import { Accounting } from './engine/accounting';
 import { STEP, StepClock } from './engine/clock';
 import { acquireGpu, type Gpu } from './engine/device';
+import { Readback, type TroupeCounts } from './engine/readback';
 import { MembershipPass, type MemberOp } from './passes/membership';
 import { RenderPass } from './passes/render';
 import { SimulatePass } from './passes/simulate';
@@ -28,6 +29,7 @@ export class WebGPUEngine implements ParticleEngine {
   private membershipPass!: MembershipPass;
   private simulatePass!: SimulatePass;
   private renderPass!: RenderPass;
+  private readback!: Readback;
 
   private clock = new StepClock();
   private accounting = new Accounting();
@@ -35,8 +37,8 @@ export class WebGPUEngine implements ParticleEngine {
   /** Sent to the GPU, in call order, at the next frame. */
   private ops: MemberOp[] = [];
 
-  /** Troupe table rows running a release's exit, and when that release's particles are surely gone. STOPGAP(readback). */
-  private exits: { troupe: number; at: number }[] = [];
+  /** Troupe table rows running a release's exit; each is freed once a readback from `fromFrame` on counts none of its particles. */
+  private exits: { troupe: number; fromFrame: number }[] = [];
 
   private view: View = { size: [1, 1], dpr: 1 };
   private simTime = 0;
@@ -50,8 +52,9 @@ export class WebGPUEngine implements ParticleEngine {
 
     this.particles = new Particles(device, maxParticles);
     this.troupeTable = new TroupeTable(device);
+    this.readback = new Readback(device);
     this.membershipPass = new MembershipPass(device, this.particles);
-    this.simulatePass = new SimulatePass(device, this.particles, this.troupeTable);
+    this.simulatePass = new SimulatePass(device, this.particles, this.troupeTable, this.readback.counts);
     this.renderPass = new RenderPass(device, format, this.particles);
 
     await this.simulatePass.build();
@@ -63,6 +66,7 @@ export class WebGPUEngine implements ParticleEngine {
     this.membershipPass.destroy();
     this.simulatePass.destroy();
     this.renderPass.destroy();
+    this.readback.destroy();
     this.troupeTable.destroy();
     this.particles.destroy();
     this.gpu.device.destroy();
@@ -73,6 +77,10 @@ export class WebGPUEngine implements ParticleEngine {
   frame(nowMs: number): void {
     if (!this.gpu) return;
 
+    for (const counts of this.readback.takeArrived()) {
+      this.applyCounts(counts);
+    }
+
     const { device, context } = this.gpu;
     const steps = this.clock.advance(nowMs);
     const encoder = device.createCommandEncoder({ label: 'frame' });
@@ -82,7 +90,11 @@ export class WebGPUEngine implements ParticleEngine {
     this.troupeTable.upload(device.queue);
 
     this.membershipPass.encode(encoder, this.ops.splice(0), this.simTime, seed, this.view.size);
-    this.simulatePass.encode(encoder, { time: this.simTime, dt: STEP, steps, seed, view: this.view.size });
+    const simulated = this.simulatePass.encode(encoder, { time: this.simTime, dt: STEP, steps, seed, view: this.view.size });
+    if (simulated) {
+      this.readback.encodeCopy(encoder, this.frameIndex);
+    }
+
     this.renderPass.encode(encoder, context.getCurrentTexture().createView(), {
       cssWidth: this.view.size[0],
       cssHeight: this.view.size[1],
@@ -92,12 +104,8 @@ export class WebGPUEngine implements ParticleEngine {
     });
 
     device.queue.submit([encoder.finish()]);
+    this.readback.startMapping();
     this.simTime += steps * STEP;
-    this.accounting.countFreed(this.simTime);
-
-    while (this.exits.length && this.exits[0].at <= this.simTime) {
-      this.troupeTable.unclaim(this.exits.shift()!.troupe);
-    }
   }
 
   setView(v: View): void {
@@ -174,11 +182,29 @@ export class WebGPUEngine implements ParticleEngine {
     this.troupeTable.setBehavior(exitTroupe, exit, this.simTime, EXIT_BLEND_MS);
 
     this.ops.push({ kind: 'release', from, to: exitTroupe, n: count });
-    this.exits.push({ troupe: exitTroupe, at: this.accounting.released(from, count, this.simTime) });
+    this.accounting.released(from, count);
+    this.exits.push({ troupe: exitTroupe, fromFrame: this.nextFrame });
   }
 
   setBehavior(troupe: TroupeH, behavior: Behavior, blendMs = 0): void {
     this.troupeTable.setBehavior(this.ref(troupe).index, behavior, this.simTime, blendMs);
+  }
+
+  /** The frame that sends ops queued now to the GPU. */
+  private get nextFrame(): number {
+    return this.frameIndex + 1;
+  }
+
+  /** Takes the GPU's count of live particles, and frees exit rows whose particles are all gone. */
+  private applyCounts({ frame, perRow }: TroupeCounts): void {
+    this.accounting.countedAlive(frame, perRow.reduce((sum, n) => sum + n, 0));
+
+    this.exits = this.exits.filter((exit) => {
+      const gone = frame >= exit.fromFrame && perRow[exit.troupe] === 0;
+      if (gone) this.troupeTable.unclaim(exit.troupe);
+
+      return !gone;
+    });
   }
 
   private ref(troupe: TroupeH): TroupeRef {
@@ -197,7 +223,7 @@ export class WebGPUEngine implements ParticleEngine {
 
     this.particles.highWater = plan.highWater;
     this.ops.push({ kind: 'spawn', troupe, n: plan.n, inView: this.frameIndex === 0 });
-    this.accounting.spawned(troupe, plan.n);
+    this.accounting.spawned(troupe, plan.n, this.nextFrame);
 
     return plan.n;
   }

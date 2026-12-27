@@ -195,7 +195,7 @@ Each particle takes 44 bytes, split across three buffers so each pass binds only
 
 **Capacity.** Buffers are allocated once, for `maxParticles`: 44 B a particle, about 11 MB at 250k, so growing on demand isn't worth its machinery. The ceiling, 4,194,304, is the membership pass's block scan: one workgroup of 256 threads totals 64 blocks each, of 256 slots. At that size the largest buffer (motion, 24 B a particle) is about 100 MB, under WebGPU's default 128 MB storage binding limit; going past it would need a third scan level and a raised device limit. A free list hands out the lowest free index first, so live particles cluster at low indices. Simulate and render run only up to the high-water mark, through indirect arguments, so free capacity costs memory but no time.
 
-**Particle states.** Free: alive flag clear, skipped by every pass. Member: in a troupe, running its behavior. Leaving: released, flagged, running its release's exit behavior; freed once out of view. One that is still in view after 8 s fades out where it is, so a slow or misdirected exit can't hold a slot forever. The GPU frees a leaving particle without telling the CPU, so for now the CPU counts a release's slots free only once that timeout and fade have surely passed (see Stopgaps).
+**Particle states.** Free: alive flag clear, skipped by every pass. Member: in a troupe, running its behavior. Leaving: released, flagged, running its release's exit behavior; freed once out of view. One that is still in view after 8 s fades out where it is, so a slow or misdirected exit can't hold a slot forever. The GPU frees a leaving particle on its own; the CPU learns of it through readback, which counts the live particles by the troupe row each belongs to (see Frame pipeline).
 
 ## Motion model
 
@@ -308,7 +308,7 @@ Events read back during one `frame` are delivered at the start of a later frame,
 2. **Assignment jobs** (only on frames with a pending `assign`). Generate keys, radix-sort, match, and write target indices; see Matching and allocation.
 3. **Figure passes** (for each relaxing troupe). Jump-flooding Voronoi, then centroid accumulation; see Live stippling. Every frame while converging, every 4th frame once converged. These passes read the previous frame's positions, which is fine at this rate of drift.
 4. **Simulate.** One dispatch up to the high-water mark, 256 threads per workgroup, with the substep loop inside the shader. Per particle: switch on behavior ID, blend during the switch window, integrate, relax appearance, test arrival, and `atomicAdd` into the slot's counters and histogram.
-5. **Readback.** Copy slot counters into the next of three staging buffers and call `mapAsync`. Results arrive 1–3 frames later and feed step 1.
+5. **Readback.** Copy slot counters into the next of three staging buffers and call `mapAsync`. Results arrive 1–3 frames later and feed step 1. Built so far: the simulate pass, which already visits every particle, counts the ones still alive at the end of the frame, grouped by the troupe row stored in each particle's `ctrl` (each workgroup totals its own first, then adds once per row), and `engine/readback.ts` copies the 64 counts out. The CPU uses them two ways. The alive total replaces its own estimate, plus the spawns sent since that frame, so freed slots are reused as soon as they're seen. And an exit row is freed once a readback taken after its release counts none of its particles. A frame that runs no simulate steps takes no readback, and a frame that finds all three staging buffers still in flight skips its copy.
 6. **Render.** `drawIndirect`: instanced quads using vertex pulling from the motion and appearance buffers. The vertex shader collapses dead or fully transparent particles to degenerate quads. The fragment shader draws an SDF circle with premultiplied alpha.
 
 **Uber-shader.** Every behavior is compiled into one simulate shader that switches on behavior ID. If branch divergence ever shows up in profiles, sort particles by behavior and dispatch per range with `dispatchWorkgroupsIndirect`; the contract does not change.
@@ -612,9 +612,10 @@ This is generated code, which the engine otherwise avoids. Its direction makes t
 
 Temporary mechanisms that a planned feature replaces. Each is marked `STOPGAP(<feature>)` in the code; building the feature includes deleting everything a `grep` for its tag finds, and its entry here.
 
+None right now.
+
 | Tag | What it is now | Why it's a stopgap | Replaced by | Delete when replaced |
 | --- | --- | --- | --- | --- |
-| `readback` | The CPU counts a release's slots free 9.1 s after the release (timeout + fade + margin), and recycles the release's troupe table row at the same time | Most leaving particles are gone in 1–2 s. Spawns soon after a release can't reuse their slots, so the high-water mark grows (and never shrinks), and near maxParticles a recruit can come up short | Per-troupe member counts read back from the GPU through the readback ring: `alive` becomes exact, and an exit's troupe entry is unclaimed when its count reaches 0 | `LEFT_AFTER`, `pendingFree` and `countFreed` in `engine/accounting.ts`; the `exits` list and its loop in `frame()` |
 
 ## Risks and prototype order
 

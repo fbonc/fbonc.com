@@ -16,6 +16,14 @@ struct Frame {
 @group(0) @binding(3) var<storage, read_write> ctrl: array<Ctrl>;
 @group(0) @binding(4) var<storage, read> troupes: array<Troupe, 64>;
 
+// Live particles at the end of the frame, counted by the troupe row in each one's ctrl; the CPU reads it back.
+@group(0) @binding(5) var<storage, read_write> troupeCounts: array<atomic<u32>, 64>;
+
+// Each workgroup totals its own particles first, so the buffer above gets one add per row instead of one per particle.
+var<workgroup> workgroupCounts: array<atomic<u32>, 64>;
+
+const NOT_ALIVE: u32 = 0xffffffffu;
+
 // Case ids match `BEHAVIOR_IDS` in state/troupeTable.ts.
 fn dispatch(behavior: u32, particle: Particle, ctx: Ctx, troupeIndex: u32) -> Out {
   switch behavior {
@@ -54,16 +62,32 @@ fn relax_color(cur: vec4f, tgt: vec4f, k: f32) -> vec4f {
 }
 
 @compute @workgroup_size(256)
-fn main(@builtin(global_invocation_id) gid: vec3u) {
-  let i = gid.x;
+fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) li: u32) {
+  let troupeIndex = update_particle(gid.x);
+  if (troupeIndex != NOT_ALIVE) {
+    atomicAdd(&workgroupCounts[troupeIndex], 1u);
+  }
+
+  workgroupBarrier();
+
+  if (li < 64u) {
+    let count = atomicLoad(&workgroupCounts[li]);
+    if (count > 0u) {
+      atomicAdd(&troupeCounts[li], count);
+    }
+  }
+}
+
+// Runs one particle's steps for this frame; returns its troupe row, or NOT_ALIVE if it is free afterwards.
+fn update_particle(i: u32) -> u32 {
   if (i >= F.hw) {
-    return;
+    return NOT_ALIVE;
   }
 
   var control = ctrl[i];
   var flags = flags_of(control);
   if ((flags & F_ALIVE) == 0u) {
-    return;
+    return NOT_ALIVE;
   }
 
   let troupeIndex = troupe_of(control);
@@ -155,4 +179,6 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
 
   control.troupeFlags = pack_troupe_flags(troupeIndex, flags);
   ctrl[i] = control;
+
+  return select(NOT_ALIVE, troupeIndex, (flags & F_ALIVE) != 0u);
 }

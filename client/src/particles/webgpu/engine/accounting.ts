@@ -1,21 +1,17 @@
-import { LEAVE_FADE, LEAVE_TIMEOUT, TROUPE_COUNT } from '../state/troupeTable';
-
-// STOPGAP(readback): the GPU frees leaving particles without telling the CPU, so the CPU assumes the
-// worst case: a release's slots count as free only once its timeout and fade have surely passed. Most
-// particles are gone within a second or two, so spawns soon after a release grow `highWater` instead
-// of reusing their slots, and near maxParticles a recruit can come up short. Replaced by per-troupe
-// counts read back from the GPU; see Stopgaps in design.md for everything that goes with it.
-
-/** The GPU has freed a leaving particle by then; the margin covers the frame it lands in. */
-const LEFT_AFTER = LEAVE_TIMEOUT + LEAVE_FADE + 0.1;
+import { TROUPE_COUNT } from '../state/troupeTable';
 
 export class Accounting {
+  /** Exact: members only change through calls, never on the GPU's own. */
   private members = new Int32Array(TROUPE_COUNT);
 
-  /** Alive particles, counting leaving ones until they are surely freed. */
+  /**
+   * Alive particles as of the last readback, plus every spawn since. Leaving particles count until a
+   * readback shows them freed, so this never undercounts and a spawn never asks for more free slots than exist.
+   */
   private alive = 0;
 
-  private pendingFree: { at: number; n: number }[] = [];
+  /** Spawns the last readback doesn't include yet, by the frame that sends them to the GPU. */
+  private unconfirmedSpawns: { frame: number; n: number }[] = [];
 
   membersOf(troupe: number): number {
     return this.members[troupe];
@@ -35,9 +31,10 @@ export class Accounting {
     };
   }
 
-  spawned(troupe: number, n: number): void {
+  spawned(troupe: number, n: number, frame: number): void {
     this.members[troupe] += n;
     this.alive += n;
+    this.unconfirmedSpawns.push({ frame, n });
   }
 
   /** Clamps `n` to what `from` holds, records the move, and returns the clamped count. */
@@ -51,20 +48,14 @@ export class Accounting {
     return n;
   }
 
-  /** Records n members of `from` leaving; returns when their slots are surely free. */
-  released(from: number, n: number, now: number): number {
-    const at = now + LEFT_AFTER;
-
+  /** Released particles stay alive until a readback shows them freed. */
+  released(from: number, n: number): void {
     this.members[from] -= n;
-    this.pendingFree.push({ at, n });
-
-    return at;
   }
 
-  /** Takes releases whose particles are surely gone off `alive`. Called once a frame. */
-  countFreed(now: number): void {
-    while (this.pendingFree.length && this.pendingFree[0].at <= now) {
-      this.alive -= this.pendingFree.shift()!.n;
-    }
+  /** Takes the alive total the GPU counted at the end of `frame`. */
+  countedAlive(frame: number, total: number): void {
+    this.unconfirmedSpawns = this.unconfirmedSpawns.filter((s) => s.frame > frame);
+    this.alive = total + this.unconfirmedSpawns.reduce((sum, s) => sum + s.n, 0);
   }
 }
