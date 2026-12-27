@@ -215,6 +215,25 @@ v_{r,\max} = \sqrt{2\, a_{\text{brake}}\, d}
 
 The overshoot parameter o ∈ \[0, 1\] caps the braking force for particles arriving too fast. At o = 0 braking is uncapped: particles never overshoot, but fast arrivals show a brief hard stop. At o = 1 braking is capped at a\_brake: fast arrivals overshoot once and settle. Formations that settle (text, stipples) use 0; about 0.3 suits a shape that should land with visible weight, such as a logo.
 
+**Controlling the path to a target.** `assign` decides only where each particle goes; how it gets there belongs to the troupe's behavior, like any other motion. The target is plain data on the particle (`particle.target`, valid when `ctx.hasTarget`), so any behavior can read it, not only `arrive`. There are three ways to shape the flight:
+
+- **Arrive's params.** Besides the braking acceleration, the overshoot cap and how fast the tangential part decays (how much particles curve in), arrive takes:
+  - `swirl`: a tangential push around the target, so particles spiral in.
+  - `wander`: noise that fades as the particle nears its target, so the flight looks organic and the landing stays clean.
+  - `stagger`: delays each particle's start. Targets are matched in curve order, so a particle's target index says where it sits along the figure; delaying by it sweeps the figure in as if drawn, nearly for free. Delaying by distance instead sends a wave out from the centre.
+  - `color` and `size`, as in drift.
+- **Other target-aware behaviors**, when params aren't enough: `orbit` around the target, a flow that follows curl noise while pulled toward its target, `relax` for stipples. Each is one more file in `shaders/behaviors/`. The braking envelope lives in a shared helper, `seek_target()` in `shaders/lib/`, so every target-aware behavior lands cleanly and adds only its own character on top.
+- **Sequencing.** `setBehavior` with `blendMs` chains them: `explode`, then a slow `drift`, then `arrive`; or a loose arrive that switches to a tight one near the end. Switch blending keeps every handoff smooth.
+
+**Changing the motion during the flight.** A behavior runs every step with the particle's full state, so arrive can move a particle differently early, mid-flight and near landing. What it needs is each particle's progress: distance alone doesn't say whether a particle is early or late in its flight, since every particle starts at a different distance. So the match step also records the distance at the moment of matching in the particle's target entry, and the behavior computes `progress = 1 − d / startDistance`, from 0 at the start to 1 at landing, per particle. Time since the switch (`ctx.sinceSwitch`) and the place along the figure (`order`) are there too.
+
+- **Params shaped by progress** (first). A style param gets a shape over the flight instead of one value: `wander` peaks mid-flight and is zero at landing, so the flight is loose and the landing precise; `swirl` is strong early and straightens out near the target; speed ramps up, cruises, then hands over to braking. In the shader each term is scaled by a small curve of progress, e.g. `sin(π · progress)` for a mid-flight peak, set from params like `wander: 0.4, wanderPeak: 0.5`.
+- **A behavior inside arrive** (later). `arrive({ via: { type: 'drift', speed: 60 }, handoff: 0.7 })` moves like drift for the first 70% of the flight, then blends into the landing, so any non-target behavior becomes an en-route style without a new target-aware behavior for each. WGSL forbids recursion, so arrive can't call `dispatch` (which calls arrive); it needs a second, smaller switch over the behaviors that don't use targets. The nested behavior's params share the row's 64 floats.
+
+This differs from sequencing with `setBehavior`, which switches a whole troupe at once, on a CPU timer. Progress-based control changes each particle's motion at its own point in its flight, so a particle that started close lands while a far one is still mid-flight.
+
+`assign`'s `match` option changes who goes where, which changes how the paths look, but never how particles move. The first build is arrive with braking, overshoot, curving and `stagger`, plus `seek_target`, with `startDistance` recorded by the match step; `swirl` and `wander`, shaped by progress, follow once the basics feel right, and `via` after that.
+
 **Arrival flag.** Set when the particle is within eps of its target and slower than v\_min. The particle stays under `arrive` afterwards; there is no snap, so nothing pops.
 
 **Appearance.** Color and size relax toward their targets: `x += (x_t − x) · (1 − e^(−dt/τ))`. Color is interpolated in OKLab and stored as sRGB unorm. Coupling to arrival is an opt-in parameter of arrive that scales τ with distance to the target.
