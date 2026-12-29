@@ -509,17 +509,20 @@ export function writeExplodeParams(view: DataView, byteOffset: number, values: E
 
 export type LeaveParams = {
   speed: number;
+  brake: number;
 };
 
 export const LEAVE_PARAMS = {
-  size: 4,
+  size: 8,
   offsets: {
     speed: 0,
+    brake: 4,
   },
 } as const;
 
 export function writeLeaveParams(view: DataView, byteOffset: number, values: LeaveParams): void {
   view.setFloat32(byteOffset + 0, values.speed, true);
+  view.setFloat32(byteOffset + 4, values.brake, true);
 }
 
 export type OscillateParams = {

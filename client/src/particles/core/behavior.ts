@@ -19,6 +19,7 @@ export type Drift = {
 export type Leave = {
   type: 'leave';
   speed?: number;   // px/s
+  brake?: number;   // px/s², as arrive's: it sets how hard the particles speed up
 };
 
 /** Flies each particle to its assigned target and lands it there; new particles enter past the edge nearest their target. */
@@ -89,7 +90,7 @@ type Optional = 'color' | 'size' | 'center';
 
 export const BEHAVIOR_DEFAULTS = {
   drift: { speed: 24, scale: 0.0025, evolve: 0.04, k: 4 },
-  leave: { speed: 500 },
+  leave: { speed: 900, brake: 1800 },
   arrive: { speed: 900, brake: 1800, overshoot: 0, curve: 2.5, stagger: 0, swirl: 0, wander: 0, eps: 1.5, vMin: 12, appear: 0, fade: 0 },
   relax: { speed: 240, brake: 900, opacity: 1, eps: 1.2 },
   explode: { speed: 700, spread: 0.6, drag: 1.6, fade: 0 },

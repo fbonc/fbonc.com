@@ -95,7 +95,7 @@ fn oscillate(particle: Particle, ctx: Ctx, params: OscillateParams) -> Out {
   if (m > 0.0) {
     flow += machine_flow(particle.pos, ctx.time) * params.machineSpeed * m;
   }
-  o.accel = (flow - particle.vel) * 3.0 + contain_accel(particle.pos, bounds, 4.0);
+  o.accel = (flow - particle.vel) * FIELD_RATE + contain_accel(particle.pos, bounds, 4.0);
 
   // Look: each pulse brightens and swells; the machine's pulses are sharp, identical flashes.
   let beat = pow(0.5 + 0.5 * cos(phase), mix(2.0, 9.0, m / max(params.machine, 1e-3)));

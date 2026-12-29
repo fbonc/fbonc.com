@@ -62,8 +62,12 @@ const FIELD_FIXED: f32 = 256.0;
 const NO_FIGURE: u32 = 0xffffffffu;
 const FIGURE_COUNT: u32 = 32u;
 
+// How fast the field's particles take on its flow, 1/s. A particle launched at FIELD_RATE · D px/s comes to rest
+// D px further on, which is how the first fill streams in from past the edges to where it belongs.
+const FIELD_RATE: f32 = 3.0;
+
 const F_ALIVE: u32 = 1u;
-const F_SNAP: u32 = 2u;        // just spawned: take target rgb and size outright, fade alpha in
+const F_SNAP: u32 = 2u;        // just spawned: take the target color outright, and grow from size 0
 const F_ENTER: u32 = 4u;       // just spawned offscreen: its behavior places it on the next update
 const F_LEAVING: u32 = 8u;     // released: freed once out of view
 const F_HAS_TARGET: u32 = 16u; // assigned a target in its troupe's figure

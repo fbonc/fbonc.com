@@ -260,18 +260,17 @@ fn update_particle(i: u32) -> Counted {
   flags = select(flags & ~F_ARRIVED, flags | F_ARRIVED, arrived);
   states[i] = state;
 
-  // A leaving particle that outstays its timeout fades out where it is.
+  // A leaving particle that outstays its timeout shrinks away where it is.
   let sinceSwitch = F.time + f32(F.steps) * F.dt - control.switchTime;
   if (leaving && sinceSwitch > F.leaveTimeout) {
-    colorT.a = 0.0;
+    sizeT = 0.0;
   }
 
   // Appearance relaxes once per frame.
   var color = particle.color;
   var size = particle.size;
   if ((flags & F_SNAP) != 0u) {
-    color = vec4f(colorT.rgb, color.a);
-    size = sizeT;
+    color = colorT;
     flags &= ~F_SNAP;
   }
 
@@ -279,7 +278,7 @@ fn update_particle(i: u32) -> Counted {
   color = relax_color(color, colorT, k);
   size = mix(size, sizeT, k);
 
-  if (leaving && (offscreen(particle, F.view) || sinceSwitch > F.leaveTimeout + F.leaveFade)) {
+  if (leaving && (offscreen(particle, F.view) || size < 0.1 || sinceSwitch > F.leaveTimeout + F.leaveFade)) {
     flags &= ~F_ALIVE;
   }
 

@@ -51,10 +51,11 @@ fn arrive(particle: Particle, ctx: Ctx, params: ArriveParams) -> Out {
     return o;
   }
 
-  // Waits its turn, so the figure draws in along its matching curve.
+  // Waits its turn, so the figure draws in along its matching curve. It keeps its size until it sets off, so a new
+  // particle grows from nothing on the way in rather than while it waits.
   if (ctx.sinceSwitch < particle.order * params.stagger) {
     o.accel = -particle.vel * 1.5;
-    return with_arrived(arrive_look(o, params), false);
+    return with_arrived(with_look(arrive_look(o, params), vec4f(-1.0), particle.size), false);
   }
 
   var accel = seek_target(particle, params.speed, params.brake, params.overshoot, params.curve);

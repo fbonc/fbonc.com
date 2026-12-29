@@ -16,7 +16,7 @@ export type SimulateFrame = {
   view: [number, number];
 };
 
-const APPEAR_TAU = 0.15;
+const APPEAR_TAU = 0.3;
 
 export class SimulatePass {
   private pipeline?: GPUComputePipeline;

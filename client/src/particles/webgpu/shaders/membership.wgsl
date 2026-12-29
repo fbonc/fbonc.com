@@ -3,7 +3,7 @@ struct Op {
   fromTroupe: u32,
   toTroupe: u32,
   n: u32,
-  inView: u32,         // spawn across the view and its band instead of only offscreen
+  inView: u32,         // the first fill: stream in to places across the view instead of entering by behavior
   hw: u32,
   seed: u32,
   time: f32,
@@ -44,27 +44,34 @@ fn scan_count() -> u32 {
   return op.hw;
 }
 
-// Uniform over the view and its offscreen band, for the first fill.
-fn fill_position(i: u32) -> vec2f {
+// For the first fill: a place uniform over the view and its offscreen band, and a start out past the view's edge
+// on the line from the middle through it, with the speed that coasts it there under the field's drag.
+fn fill_motion(i: u32) -> Motion {
   let seed = hash(op.seed ^ hash(i));
   let r = vec2f(rand(seed), rand(hash(seed)));
   let band = offscreen_band(op.view);
+  let home = -band + r * (op.view + 2.0 * band);
 
-  return -band + r * (op.view + 2.0 * band);
+  let half = op.view * 0.5;
+  let out = normalize(home - half + vec2f(1e-3, 0.0));
+  let room = (half + band - abs(home - half)) / max(abs(out), vec2f(1e-3));
+  let reach = max(min(room.x, room.y), 0.0) + 40.0 + 160.0 * rand(hash(seed ^ 0x9e37u));
+
+  return Motion(home + out * reach, -out * reach * FIELD_RATE, vec2f(0.0));
 }
 
 fn spawn(i: u32) {
-  // At rest and transparent. F_SNAP takes target rgb/size on the first update; alpha fades in.
+  // Size 0: F_SNAP takes the target color on the first update and the particle grows from nothing.
   // Outside the first fill, F_ENTER has the troupe's behavior pick the position.
   var flags = F_ALIVE | F_SNAP;
-  var pos = vec2f(0.0);
+  var m = Motion(vec2f(0.0), vec2f(0.0), vec2f(0.0));
   if (op.inView != 0u) {
-    pos = fill_position(i);
+    m = fill_motion(i);
   } else {
     flags |= F_ENTER;
   }
 
-  motion[i] = Motion(pos, vec2f(0.0), vec2f(0.0));
+  motion[i] = m;
 
   look[i] = Look(
     pack4x8unorm(vec4f(1.0, 1.0, 1.0, 0.0)),
