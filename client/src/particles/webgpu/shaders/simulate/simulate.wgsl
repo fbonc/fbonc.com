@@ -10,6 +10,9 @@ struct Frame {
   view: vec2f,         // viewport size, CSS px
 }
 
+// Seconds for acceleration to follow what a behavior asks for: smooths every change of force.
+const ACCEL_TAU: f32 = 0.05;
+
 @group(0) @binding(0) var<uniform> F: Frame;
 @group(0) @binding(1) var<storage, read_write> motion: array<Motion>;
 @group(0) @binding(2) var<storage, read_write> look: array<Look>;
@@ -129,11 +132,12 @@ fn update_particle(i: u32) -> u32 {
 
     let o = dispatch(troupe.behavior, particle, ctx, troupeIndex);
 
-    // Ease from the last applied acceleration during the switch window.
-    var a = o.accel;
-    if (troupe.blendTau > 0.0 && ctx.sinceSwitch < 3.0 * troupe.blendTau) {
-      a = mix(m.acc, o.accel, 1.0 - exp(-F.dt / troupe.blendTau));
+    // Acceleration always eases from the last applied one, so motion has no jolts; more slowly during a switch.
+    var tau = ACCEL_TAU;
+    if (ctx.sinceSwitch < 3.0 * troupe.blendTau) {
+      tau = max(tau, troupe.blendTau);
     }
+    let a = mix(m.acc, o.accel, 1.0 - exp(-F.dt / tau));
 
     // Semi-implicit Euler.
     particle.vel += a * F.dt;
