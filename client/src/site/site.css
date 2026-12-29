@@ -1,0 +1,503 @@
+/* Theme values arrive as custom properties from themes.ts; everything below reads only those. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  /* One grid for every view: page margins, the rail's column, the gutter, and the line every view's text starts on. */
+  --margin: clamp(24px, 5.5vw, 96px);
+  --gutter: clamp(32px, 5vw, 88px);
+  --rail-width: clamp(300px, 29vw, 460px);
+  --top: clamp(72px, 16vh, 180px);
+  --bottom: clamp(40px, 8vh, 96px);
+
+  /* Three sizes and one face; hierarchy comes from place and color. */
+  --small: 0.86rem;
+  --text: 1.1rem;
+  --title: clamp(1.6rem, 2.1vw, 2rem);
+  --quiet: color-mix(in srgb, var(--muted) 78%, var(--bg));
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  color-scheme: light dark;
+  background: radial-gradient(ellipse 85% 80% at 42% 48%, var(--bg) 30%, var(--edge) 100%) fixed var(--bg);
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: var(--text);
+  line-height: 1.55;
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  transition: background-color 500ms var(--ease-in-out), color 500ms var(--ease-in-out);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+::selection {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+a {
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 0.18em;
+  transition: text-decoration-color 200ms, color 200ms;
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+
+#particles {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ----- Layout ----- */
+
+.site {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: var(--rail-width) 1fr;
+  column-gap: var(--gutter);
+  padding-inline: var(--margin);
+  min-height: 100vh;
+}
+
+.site.is-waiting {
+  visibility: hidden;
+}
+
+.rail {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  padding: var(--top) 0 var(--bottom);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.stage {
+  position: relative;
+  min-width: 0;
+}
+
+/* The image or object fills the rest of the grid, margin to margin. */
+.stage-box {
+  position: fixed;
+  top: calc(var(--top) * 0.5);
+  bottom: var(--bottom);
+  left: calc(var(--margin) + var(--rail-width) + var(--gutter));
+  right: var(--margin);
+}
+
+.stage.is-reading .stage-box {
+  visibility: hidden;
+}
+
+.stage.is-turnable .stage-box {
+  cursor: grab;
+  touch-action: none;
+}
+
+.stage.is-turnable .stage-box:active {
+  cursor: grabbing;
+}
+
+/* ----- Rail content: a staggered entrance, a quick exit. With particles, they form the entrance instead. ----- */
+
+.rail > * {
+  animation: rise 700ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 55ms + 40ms);
+}
+
+.rail.is-leaving > * {
+  animation: fall 170ms var(--ease-in-out) both;
+}
+
+html.has-particles .rail > * {
+  animation: none;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); filter: blur(2px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+@keyframes fall {
+  to { opacity: 0; transform: translateY(-6px); }
+}
+
+/* ----- Home: the name and a few paragraphs, level with the image ----- */
+
+.rail[data-view='home'] {
+  justify-content: center;
+  padding-top: calc(var(--top) * 0.5);
+}
+
+.name {
+  margin: 0 0 1.2rem;
+  font-size: var(--title);
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.about p {
+  margin: 0 0 0.85rem;
+  text-wrap: pretty;
+}
+
+/* The two sections: the way into the site, a step up from the prose and set apart from the name by color and weight. */
+.sections {
+  display: flex;
+  gap: 1.8rem;
+  margin: 1.4rem 0 0;
+}
+
+.section {
+  font-size: 1.3rem;
+  font-weight: 520;
+  line-height: 1.2;
+  color: var(--accent);
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  text-underline-offset: 0.22em;
+}
+
+.elsewhere {
+  margin: 0.9rem 0 0;
+  font-size: var(--small);
+  color: var(--quiet);
+}
+
+/* ----- Sections: the name leads home; the title sits under it ----- */
+
+.home {
+  align-self: flex-start;
+  text-decoration: none;
+  color: var(--quiet);
+}
+
+.home:hover {
+  color: var(--ink);
+}
+
+.section-title {
+  margin: 0 0 1.8rem;
+  font-size: var(--text);
+  font-weight: 400;
+}
+
+/* ----- Lists: a title and a year ----- */
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1.5rem;
+  padding: 0.3rem 0;
+  text-decoration: none;
+  color: var(--muted);
+}
+
+.row:hover,
+.row[aria-current='page'] {
+  color: var(--ink);
+}
+
+.row-meta {
+  flex: none;
+  font-size: var(--small);
+  font-variant-numeric: tabular-nums;
+  color: var(--quiet);
+}
+
+.row:focus-visible {
+  outline: none;
+}
+
+.row:focus-visible .row-title {
+  text-decoration: underline 1px;
+  text-underline-offset: 0.18em;
+}
+
+.project {
+  margin-bottom: 0.4rem;
+}
+
+.project-summary {
+  margin: 0;
+  font-size: var(--small);
+  color: var(--quiet);
+}
+
+.project-more {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 520ms var(--ease-out);
+}
+
+.project.is-focus .project-more {
+  grid-template-rows: 1fr;
+}
+
+.project-more > div {
+  overflow: hidden;
+}
+
+.project-more p {
+  margin: 0.3rem 0 0.7rem;
+  text-wrap: pretty;
+}
+
+.project-meta,
+.hint,
+.article-meta {
+  font-size: var(--small);
+  color: var(--quiet);
+}
+
+.project-meta {
+  padding-bottom: 0.9rem;
+}
+
+.hint {
+  margin: auto 0 0;
+  padding-top: 2rem;
+}
+
+/* ----- Caption: the image's credit, in the corner ----- */
+
+.caption {
+  position: fixed;
+  right: var(--margin);
+  bottom: calc(var(--bottom) * 0.45);
+  max-width: 24rem;
+  margin: 0;
+  font-size: var(--small);
+  font-style: italic;
+  text-align: right;
+  color: var(--quiet);
+  opacity: 0;
+  transition: opacity 500ms var(--ease-out);
+}
+
+.caption.is-shown {
+  opacity: 1;
+}
+
+/* ----- Article: in the image's column, from the same line as the rail ----- */
+
+.article {
+  max-width: 36rem;
+  padding: var(--top) 0 24vh;
+}
+
+.article-meta {
+  margin: 0 0 0.4rem;
+}
+
+.article h1 {
+  margin: 0 0 2rem;
+  font-size: var(--title);
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.article-body {
+  line-height: 1.65;
+}
+
+.article-body p {
+  margin: 0 0 1.2rem;
+  text-wrap: pretty;
+  hanging-punctuation: first;
+}
+
+.article-body h2 {
+  margin: 2.4rem 0 0.8rem;
+  font-size: var(--text);
+  font-weight: 600;
+}
+
+.article-body blockquote {
+  margin: 1.8rem 0;
+  padding: 0 0 0 1.2rem;
+  border-left: 1px solid var(--faint);
+  font-style: italic;
+  color: var(--muted);
+}
+
+.article-body code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+
+/* ----- Without WebGPU: stipples as tinted masks ----- */
+
+.fallback {
+  position: absolute;
+  inset: 0;
+}
+
+.fallback > * {
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  mask-size: contain;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  opacity: 0;
+  transition: opacity 1200ms var(--ease-in-out);
+}
+
+.fallback > .is-shown {
+  opacity: 0.92;
+}
+
+.fallback canvas {
+  background: none;
+  width: 100%;
+  height: 100%;
+}
+
+/* ----- Entry ----- */
+
+.entry {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.entry:focus-visible {
+  outline: none;
+}
+
+.entry-hint {
+  margin: 0 0 7vh;
+  font-size: 0.8rem;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  animation: breathe 3.6s var(--ease-in-out) infinite, appear 2.4s 1.2s var(--ease-out) both;
+}
+
+.entry.is-leaving .entry-hint {
+  animation: none;
+  opacity: 0;
+  transition: opacity 600ms var(--ease-out);
+}
+
+@keyframes breathe {
+  50% { color: var(--ink); }
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+}
+
+/* ----- Phones and narrow windows: one column ----- */
+
+@media (max-width: 860px) {
+  :root {
+    --top: 12vh;
+  }
+
+  .site {
+    display: block;
+  }
+
+  .rail {
+    position: static;
+    height: auto;
+    padding-bottom: 3rem;
+  }
+
+  .stage-box {
+    position: relative;
+    inset: auto;
+    height: min(118vw, 68vh);
+    margin-bottom: 16vh;
+  }
+
+  .stage.is-reading .stage-box {
+    display: none;
+  }
+
+  .caption {
+    position: absolute;
+    right: 0;
+    bottom: -2rem;
+  }
+
+  .article {
+    padding-top: 2rem;
+  }
+
+  .hint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail > *,
+  .rail.is-leaving > * {
+    animation-duration: 1ms;
+  }
+
+  .entry-hint {
+    animation: none;
+  }
+}
+
