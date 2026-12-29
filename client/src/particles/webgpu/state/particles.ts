@@ -14,6 +14,7 @@ export class Particles {
   readonly look: GPUBuffer;
   readonly ctrl: GPUBuffer;
   readonly targets: GPUBuffer;
+  readonly states: GPUBuffer;
 
   constructor(device: GPUDevice, readonly maxParticles: number) {
     if (maxParticles > HARD_MAX_PARTICLES) {
@@ -31,6 +32,7 @@ export class Particles {
     this.look = buffer('look', wgsl.LOOK.size);
     this.ctrl = buffer('ctrl', wgsl.CTRL.size);
     this.targets = buffer('targets', wgsl.TARGET.size);
+    this.states = buffer('states', 8);
   }
 
   destroy(): void {
@@ -38,5 +40,6 @@ export class Particles {
     this.look.destroy();
     this.ctrl.destroy();
     this.targets.destroy();
+    this.states.destroy();
   }
 }

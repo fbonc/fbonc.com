@@ -1,6 +1,6 @@
 import type { Color, Vec2 } from './primitives';
 
-export type Behavior = Drift | Leave | Arrive | Relax | Explode;
+export type Behavior = Drift | Leave | Arrive | Relax | Explode | Oscillate;
 
 // ----- Behaviors -----
 
@@ -60,6 +60,25 @@ export type Explode = {
   size?: number;      // omitted: particles keep theirs
 };
 
+/**
+ * Each particle is an oscillator pulsing at its own rate, pulled into step with the particles around it. Where the
+ * machine current runs, phases are pinned to one fast shared clock and those particles slide all one way.
+ */
+export type Oscillate = {
+  type: 'oscillate';
+  frequency?: number;        // Hz, the mean pulse rate
+  spread?: number;           // Hz, how far each particle's own rate is from the mean
+  coupling?: number;         // rad/s, the pull toward the neighborhood's phase
+  lag?: number;              // rad: above 0 the pull runs a little behind, so in-step regions form traveling waves
+  machine?: number;          // 0–1, how much of the view the machine current takes
+  machineFrequency?: number; // Hz
+  machineSpeed?: number;     // px/s
+  patchiness?: number;       // 0–1, how much coupling varies across the view and over time
+  speed?: number;            // px/s, the gentle flow
+  pulse?: number;            // 0–1, how much each beat changes size and brightness
+  color?: Color;
+  size?: number;
+};
 
 // ---------------------
 
@@ -74,4 +93,16 @@ export const BEHAVIOR_DEFAULTS = {
   arrive: { speed: 900, brake: 1800, overshoot: 0, curve: 2.5, stagger: 0, swirl: 0, wander: 0, eps: 1.5, vMin: 12, appear: 0, fade: 0 },
   relax: { speed: 240, brake: 900, opacity: 1, eps: 1.2 },
   explode: { speed: 700, spread: 0.6, drag: 1.6, fade: 0 },
+  oscillate: {
+    frequency: 0.5,
+    spread: 0.15,
+    coupling: 3,
+    lag: 0,
+    machine: 0,
+    machineFrequency: 1.6,
+    machineSpeed: 140,
+    patchiness: 0.6,
+    speed: 14,
+    pulse: 0.85,
+  },
 } satisfies { [T in Behavior['type']]: Required<Omit<Params<T>, Optional>> };

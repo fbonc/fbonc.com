@@ -16,6 +16,7 @@ import { acquireGpu, type Gpu } from './engine/device';
 import { Readback, type TroupeCounts } from './engine/readback';
 import { sampleTargets, type Curve, type Order } from './engine/sampling';
 import { AssignPass, type AssignJob } from './passes/assign';
+import { FieldPass } from './passes/field';
 import { MembershipPass, type MemberOp } from './passes/membership';
 import { LloydPass } from './passes/lloyd';
 import { RenderPass } from './passes/render';
@@ -55,6 +56,7 @@ export class WebGPUEngine implements ParticleEngine {
   private membershipPass!: MembershipPass;
   private assignPass!: AssignPass;
   private lloydPass!: LloydPass;
+  private fieldPass!: FieldPass;
   private simulatePass!: SimulatePass;
   private renderPass!: RenderPass;
   private readback!: Readback;
@@ -97,8 +99,10 @@ export class WebGPUEngine implements ParticleEngine {
     this.membershipPass = new MembershipPass(device, this.particles);
     this.assignPass = new AssignPass(device, this.particles);
     this.lloydPass = new LloydPass(device, this.particles);
+    this.fieldPass = new FieldPass(device);
+    this.fieldPass.setView(this.view.size);
     this.simulatePass = new SimulatePass(
-      device, this.particles, this.troupeTable, this.figures, this.readback.counts,
+      device, this.particles, this.troupeTable, this.figures, this.fieldPass, this.readback.counts,
     );
     this.renderPass = new RenderPass(device, format, this.particles);
 
@@ -111,6 +115,7 @@ export class WebGPUEngine implements ParticleEngine {
     this.membershipPass.destroy();
     this.assignPass.destroy();
     this.lloydPass.destroy();
+    this.fieldPass.destroy();
     this.simulatePass.destroy();
     this.figures.destroy();
     this.renderPass.destroy();
@@ -163,6 +168,7 @@ export class WebGPUEngine implements ParticleEngine {
 
   setView(v: View): void {
     this.view = { size: [...v.size], dpr: v.dpr, scroll: v.scroll && [...v.scroll] };
+    this.fieldPass?.setView(this.view.size);
 
     if (this.canvas) {
       this.canvas.width = Math.max(1, Math.round(v.size[0] * v.dpr));

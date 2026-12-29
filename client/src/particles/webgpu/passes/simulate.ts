@@ -1,6 +1,7 @@
 import { simulateSource } from '../shaders';
 import * as wgsl from '../shaders/layouts';
 import type { FigureTable } from '../state/figures';
+import type { FieldPass } from './field';
 import type { Particles } from '../state/particles';
 import { LEAVE_FADE, LEAVE_TIMEOUT, type TroupeTable } from '../state/troupeTable';
 
@@ -30,6 +31,7 @@ export class SimulatePass {
     private particles: Particles,
     troupeTable: TroupeTable,
     figures: FigureTable,
+    private fieldPass: FieldPass,
     private troupeCounts: GPUBuffer,
   ) {
     const storage = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
@@ -49,6 +51,9 @@ export class SimulatePass {
         storage(5, 'storage'),            // troupe counts
         storage(6, 'storage'),            // targets
         storage(7, 'read-only-storage'),  // figures
+        storage(8, 'storage'),            // states
+        storage(9, 'storage'),            // field sums
+        storage(10, 'read-only-storage'), // field
       ],
     });
     this.pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindLayout] });
@@ -71,6 +76,9 @@ export class SimulatePass {
         { binding: 5, resource: { buffer: troupeCounts } },
         { binding: 6, resource: { buffer: particles.targets } },
         { binding: 7, resource: { buffer: figures.buffer } },
+        { binding: 8, resource: { buffer: particles.states } },
+        { binding: 9, resource: { buffer: fieldPass.sums } },
+        { binding: 10, resource: { buffer: fieldPass.field } },
       ],
     });
   }
@@ -99,6 +107,8 @@ export class SimulatePass {
       leaveTimeout: LEAVE_TIMEOUT,
       leaveFade: LEAVE_FADE,
       view: frame.view,
+      fieldDims: this.fieldPass.dims,
+      fieldCell: this.fieldPass.cell,
     });
     this.device.queue.writeBuffer(this.frameBuf, 0, this.frameData);
 
@@ -109,6 +119,8 @@ export class SimulatePass {
     pass.setBindGroup(0, this.bindGroup);
     pass.dispatchWorkgroups(Math.ceil(this.particles.highWater / 256));
     pass.end();
+
+    this.fieldPass.encode(encoder);
 
     return true;
   }

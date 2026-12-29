@@ -4,6 +4,7 @@ struct Particle {
   color: vec4f,        // current appearance
   size: f32,
   index: u32,
+  state: vec2f,        // the behavior's own memory, kept between steps (see WRITE_STATE)
 
   // Valid when ctx.hasTarget.
   targetPos: vec2f,    // viewport px, where its target is this step
@@ -30,6 +31,7 @@ struct Out {
   kick: vec2f,         // added to velocity once, never eased
   colorTarget: vec4f,
   sizeTarget: f32,
+  state: vec2f,
   arrived: bool,
   lookRate: f32,       // 1/s, how fast color and size follow their targets; 0 = the engine's default
   writes: u32,         // WRITE_* flags
@@ -37,7 +39,9 @@ struct Out {
 
 const WRITE_COLOR: u32 = 1u;
 const WRITE_SIZE: u32 = 2u;
-const WRITE_ARRIVED: u32 = 4u;   // o.arrived is this step's arrival test
+const WRITE_STATE: u32 = 4u;
+const WRITE_ARRIVED: u32 = 8u;   // o.arrived is this step's arrival test
+const WRITE_PHASE: u32 = 16u;    // state.x is a phase, added to the field neighbors read through local_field
 
 // Sets o's color and size targets, except one packed as keep (negative).
 fn with_look(o: Out, color: vec4f, size: f32) -> Out {

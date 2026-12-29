@@ -10,7 +10,15 @@ export async function acquireGpu(canvas: HTMLCanvasElement): Promise<Gpu> {
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('No WebGPU adapter');
 
-  const device = await adapter.requestDevice({ label: 'particle engine' });
+  // The passes bind up to nine storage buffers; take whatever the adapter allows beyond the defaults.
+  const device = await adapter.requestDevice({
+    label: 'particle engine',
+    requiredLimits: {
+      maxStorageBuffersPerShaderStage: adapter.limits.maxStorageBuffersPerShaderStage,
+      maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
+      maxBufferSize: adapter.limits.maxBufferSize,
+    },
+  });
   device.addEventListener('uncapturederror', (e) => console.error('[webgpu]', e.error.message));
 
   const context = canvas.getContext('webgpu');
