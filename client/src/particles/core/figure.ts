@@ -80,6 +80,6 @@ export type AssignOptions = {
   arrival?: { frac?: number; timeoutMs?: number }; // default 0.95 within 6 s
 };
 
-export type EngineEvent = 'arrived' | 'timeout';
+export type EngineEvent = 'arrived' | 'converged' | 'timeout';
 
 export type Unsub = () => void;

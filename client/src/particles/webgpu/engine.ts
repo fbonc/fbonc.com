@@ -17,6 +17,7 @@ import { Readback, type TroupeCounts } from './engine/readback';
 import { sampleTargets, type Curve, type Order } from './engine/sampling';
 import { AssignPass, type AssignJob } from './passes/assign';
 import { MembershipPass, type MemberOp } from './passes/membership';
+import { LloydPass } from './passes/lloyd';
 import { RenderPass } from './passes/render';
 import { SimulatePass } from './passes/simulate';
 import { FigureRecord, FigureTable } from './state/figures';
@@ -32,7 +33,7 @@ type FigureRef = { index: number; record: FigureRecord; destroyed: boolean };
 type AssignOp = { kind: 'assign'; troupe: number; figure: FigureRef; n: number; curve: Curve; order: Order };
 
 /** An assignment waiting for its troupe to arrive, judged from readbacks of frames from `fromFrame` on. */
-type Watch = { troupe: TroupeRef; fromFrame: number; frac: number; deadline: number };
+type Watch = { troupe: TroupeRef; fromFrame: number; frac: number; deadline: number; event: 'arrived' | 'converged' };
 
 const EXIT_BLEND_MS = 300;
 const ARRIVAL_FRAC = 0.95;
@@ -53,6 +54,7 @@ export class WebGPUEngine implements ParticleEngine {
   private figures!: FigureTable;
   private membershipPass!: MembershipPass;
   private assignPass!: AssignPass;
+  private lloydPass!: LloydPass;
   private simulatePass!: SimulatePass;
   private renderPass!: RenderPass;
   private readback!: Readback;
@@ -66,8 +68,11 @@ export class WebGPUEngine implements ParticleEngine {
   private watches: Watch[] = [];
 
   private figureRefs = new Map<FigureRecord, FigureRef>();
+  /** Troupes relaxing over a map figure. */
+  private relaxing = new Map<number, { figure: FigureRef }>();
   private listeners: { [E in EngineEvent]: Set<(troupe: TroupeH) => void> } = {
     arrived: new Set(),
+    converged: new Set(),
     timeout: new Set(),
   };
   private nowMs = 0;
@@ -91,6 +96,7 @@ export class WebGPUEngine implements ParticleEngine {
     this.readback = new Readback(device);
     this.membershipPass = new MembershipPass(device, this.particles);
     this.assignPass = new AssignPass(device, this.particles);
+    this.lloydPass = new LloydPass(device, this.particles);
     this.simulatePass = new SimulatePass(
       device, this.particles, this.troupeTable, this.figures, this.readback.counts,
     );
@@ -104,6 +110,7 @@ export class WebGPUEngine implements ParticleEngine {
 
     this.membershipPass.destroy();
     this.assignPass.destroy();
+    this.lloydPass.destroy();
     this.simulatePass.destroy();
     this.figures.destroy();
     this.renderPass.destroy();
@@ -133,6 +140,7 @@ export class WebGPUEngine implements ParticleEngine {
     this.troupeTable.upload(device.queue);
     this.figures.upload(device.queue, this.view);
     this.encodeOps(encoder, seed);
+    if (steps > 0) this.encodeRelax(encoder, steps * dt);
 
     const simulated = this.simulatePass.encode(encoder, { time: this.simTime, dt, steps, seed, view: this.view.size });
     if (simulated) {
@@ -200,8 +208,13 @@ export class WebGPUEngine implements ParticleEngine {
       }
     }
 
+    for (const [troupe, r] of this.relaxing) {
+      if (r.figure === ref) this.relaxing.delete(troupe);
+    }
+
     ref.destroyed = true;
     this.figures.remove(ref.index);
+    this.lloydPass.forget(ref.record);
     this.figureRefs.delete(ref.record);
   }
 
@@ -212,6 +225,7 @@ export class WebGPUEngine implements ParticleEngine {
 
     this.troupeTable.setFigure(t.index, f.index);
     this.ops.push({ kind: 'assign', troupe: t.index, figure: f, n, curve: opts.match ?? 'hilbert', order: opts.order ?? 'radial' });
+    this.restartRelax(t.index);
 
     this.watches = this.watches.filter((w) => w.troupe !== t);
     this.watches.push({
@@ -219,6 +233,7 @@ export class WebGPUEngine implements ParticleEngine {
       fromFrame: this.nextFrame,
       frac: opts.arrival?.frac ?? ARRIVAL_FRAC,
       deadline: this.nowMs + (opts.arrival?.timeoutMs ?? ARRIVAL_TIMEOUT_MS),
+      event: this.troupeTable.behaviorOf(t.index) === 'relax' ? 'converged' : 'arrived',
     });
   }
 
@@ -288,12 +303,51 @@ export class WebGPUEngine implements ParticleEngine {
   }
 
   setBehavior(troupe: TroupeH, behavior: Behavior, blendMs = 0): void {
-    this.troupeTable.setBehavior(this.ref(troupe).index, behavior, this.simTime, blendMs);
+    const ref = this.ref(troupe);
+    this.troupeTable.setBehavior(ref.index, behavior, this.simTime, blendMs);
+    this.restartRelax(ref.index);
+
+    // Relaxing a placed troupe starts a fresh watch: its members settle again around moving targets.
+    if (behavior.type === 'relax' && this.troupeTable.figureOf(ref.index) !== NO_FIGURE) {
+      this.watches = this.watches.filter((w) => w.troupe !== ref);
+      this.watches.push({
+        troupe: ref,
+        fromFrame: this.nextFrame,
+        frac: ARRIVAL_FRAC,
+        deadline: this.nowMs + ARRIVAL_TIMEOUT_MS,
+        event: 'converged',
+      });
+    } else {
+      for (const w of this.watches) {
+        if (w.troupe === ref) w.event = behavior.type === 'relax' ? 'converged' : 'arrived';
+      }
+    }
   }
 
   /** The frame that sends ops queued now to the GPU. */
   private get nextFrame(): number {
     return this.frameIndex + 1;
+  }
+
+  /** Relaxing troupes take one Lloyd step a frame for as long as they relax; the rest cost nothing. */
+  private restartRelax(troupe: number): void {
+    this.relaxing.delete(troupe);
+
+    const figureIndex = this.troupeTable.figureOf(troupe);
+    const record = this.figures.records[figureIndex];
+    if (this.troupeTable.behaviorOf(troupe) !== 'relax' || !record || record.kind !== 'map') return;
+
+    const figure = this.figureRefs.get(record);
+    if (figure) this.relaxing.set(troupe, { figure });
+  }
+
+  private encodeRelax(encoder: GPUCommandEncoder, dt: number): void {
+    const jobs = [...this.relaxing].map(([troupe, r]) => ({
+      troupe,
+      figure: r.figure.record,
+      members: this.accounting.membersOf(troupe),
+    }));
+    this.lloydPass.encode(encoder, jobs, dt, this.simTime);
   }
 
   /** Sends the queued ops in call order: runs of membership ops, with each assign between them. */
@@ -349,7 +403,7 @@ export class WebGPUEngine implements ParticleEngine {
       const live = perRow[w.troupe.index];
       const done = live === 0 || arrivedPerRow[w.troupe.index] >= w.frac * live;
 
-      return done ? 'arrived' : undefined;
+      return done ? w.event : undefined;
     });
   }
 

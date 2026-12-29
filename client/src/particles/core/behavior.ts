@@ -1,6 +1,6 @@
 import type { Color, Vec2 } from './primitives';
 
-export type Behavior = Drift | Leave | Arrive | Explode;
+export type Behavior = Drift | Leave | Arrive | Relax | Explode;
 
 // ----- Behaviors -----
 
@@ -39,6 +39,14 @@ export type Arrive = {
   size?: number;      // omitted: the figure's
 };
 
+/** Live stippling: a soft arrive toward each particle's Voronoi centroid, recomputed as the particles move. */
+export type Relax = {
+  type: 'relax';
+  speed?: number;     // px/s
+  brake?: number;     // px/s²
+  opacity?: number;   // 0–1, scales the figure's alpha; 0 fades the stipple out in place
+  eps?: number;       // px: within this of its centroid a particle counts as converged
+};
 
 /** One kick away from `center`, then drag. */
 export type Explode = {
@@ -64,5 +72,6 @@ export const BEHAVIOR_DEFAULTS = {
   drift: { speed: 24, scale: 0.0025, evolve: 0.04, k: 4 },
   leave: { speed: 500 },
   arrive: { speed: 900, brake: 1800, overshoot: 0, curve: 2.5, stagger: 0, swirl: 0, wander: 0, eps: 1.5, vMin: 12, appear: 0, fade: 0 },
+  relax: { speed: 240, brake: 900, opacity: 1, eps: 1.2 },
   explode: { speed: 700, spread: 0.6, drag: 1.6, fade: 0 },
 } satisfies { [T in Behavior['type']]: Required<Omit<Params<T>, Optional>> };

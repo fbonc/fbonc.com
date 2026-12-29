@@ -297,6 +297,46 @@ export function writeJob(view: DataView, byteOffset: number, values: Job): void 
   view.setFloat32(byteOffset + 36, values.view[1], true);
 }
 
+export type Lloyd = {
+  troupe: number;
+  hw: number;
+  width: number;
+  height: number;
+  step: number;
+  source: number;
+  halfSize: readonly [number, number];
+  rate: number;
+  time: number;
+};
+
+export const LLOYD = {
+  size: 40,
+  offsets: {
+    troupe: 0,
+    hw: 4,
+    width: 8,
+    height: 12,
+    step: 16,
+    source: 20,
+    halfSize: 24,
+    rate: 32,
+    time: 36,
+  },
+} as const;
+
+export function writeLloyd(view: DataView, byteOffset: number, values: Lloyd): void {
+  view.setUint32(byteOffset + 0, values.troupe, true);
+  view.setUint32(byteOffset + 4, values.hw, true);
+  view.setUint32(byteOffset + 8, values.width, true);
+  view.setUint32(byteOffset + 12, values.height, true);
+  view.setUint32(byteOffset + 16, values.step, true);
+  view.setUint32(byteOffset + 20, values.source, true);
+  view.setFloat32(byteOffset + 24, values.halfSize[0], true);
+  view.setFloat32(byteOffset + 28, values.halfSize[1], true);
+  view.setFloat32(byteOffset + 32, values.rate, true);
+  view.setFloat32(byteOffset + 36, values.time, true);
+}
+
 export type View = {
   css: readonly [number, number];
   px: readonly [number, number];
@@ -459,10 +499,35 @@ export function writeLeaveParams(view: DataView, byteOffset: number, values: Lea
   view.setFloat32(byteOffset + 0, values.speed, true);
 }
 
+export type RelaxParams = {
+  speed: number;
+  brake: number;
+  opacity: number;
+  eps: number;
+};
+
+export const RELAX_PARAMS = {
+  size: 16,
+  offsets: {
+    speed: 0,
+    brake: 4,
+    opacity: 8,
+    eps: 12,
+  },
+} as const;
+
+export function writeRelaxParams(view: DataView, byteOffset: number, values: RelaxParams): void {
+  view.setFloat32(byteOffset + 0, values.speed, true);
+  view.setFloat32(byteOffset + 4, values.brake, true);
+  view.setFloat32(byteOffset + 8, values.opacity, true);
+  view.setFloat32(byteOffset + 12, values.eps, true);
+}
+
 /** Each behavior's params writer, by its file name in shaders/behaviors/. */
 export const writeParams = {
   arrive: writeArriveParams,
   drift: writeDriftParams,
   explode: writeExplodeParams,
   leave: writeLeaveParams,
+  relax: writeRelaxParams,
 } as const;

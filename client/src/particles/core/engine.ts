@@ -44,7 +44,7 @@ export interface ParticleEngine {
 
   /**
    * `arrived`: an assignment's arrived fraction crossed its `arrival.frac`. `timeout`: it didn't in time.
-   * Both arrive 1–3 frames late.
+   * `converged`: a relaxing troupe settled. All arrive 1–3 frames late.
    */
-  on(event: 'arrived' | 'timeout', cb: (troupe: TroupeH) => void): Unsub;
+  on(event: 'arrived' | 'converged' | 'timeout', cb: (troupe: TroupeH) => void): Unsub;
 }
