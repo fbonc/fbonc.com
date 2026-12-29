@@ -15,12 +15,6 @@ const MODE_TRANSFER: u32 = 1u;
 const MODE_RELEASE: u32 = 2u;   // a transfer that also marks the particles leaving
 
 
-// Slots per block: one workgroup, scanned with lib/scan.wgsl.
-const BLOCK: u32 = SCAN_WIDTH;
-
-// Blocks each scan_blocks thread handles: 256 threads × 64 blocks × 256 slots, the HARD_MAX_PARTICLES in state/particles.ts.
-const BLOCKS_PER_THREAD: u32 = 64u;
-
 @group(0) @binding(0) var<uniform> op: Op;
 @group(0) @binding(1) var<storage, read_write> motion: array<Motion>;
 @group(0) @binding(2) var<storage, read_write> look: array<Look>;
@@ -43,49 +37,12 @@ fn selected(i: u32) -> bool {
   return alive && troupe_of(control) == op.fromTroupe;
 }
 
-@compute @workgroup_size(256)
-fn scan_local(
-  @builtin(global_invocation_id) gid: vec3u,
-  @builtin(local_invocation_index) li: u32,
-  @builtin(workgroup_id) wid: vec3u,
-) {
-  let before = scan_exclusive(li, select(0u, 1u, selected(gid.x)));
-
-  if (gid.x < op.hw) {
-    prefix[gid.x] = before;
-  }
-  if (li == BLOCK - 1u) {
-    blocks[wid.x] = scan_total();
-  }
+fn scan_value(i: u32) -> u32 {
+  return select(0u, 1u, selected(i));
 }
 
-// One workgroup turns per-block counts into exclusive offsets.
-@compute @workgroup_size(256)
-fn scan_blocks(@builtin(local_invocation_index) li: u32) {
-  let count = (op.hw + BLOCK - 1u) / BLOCK;
-
-  // Exclusive scan of this thread's blocks.
-  var local: array<u32, BLOCKS_PER_THREAD>;
-  var sum = 0u;
-  for (var k = 0u; k < BLOCKS_PER_THREAD; k++) {
-    let j = li * BLOCKS_PER_THREAD + k;
-    var x = 0u;
-    if (j < count) {
-      x = blocks[j];
-    }
-
-    local[k] = sum;
-    sum += x;
-  }
-
-  // Scan the per-thread sums across the workgroup.
-  let base = scan_exclusive(li, sum);
-  for (var k = 0u; k < BLOCKS_PER_THREAD; k++) {
-    let j = li * BLOCKS_PER_THREAD + k;
-    if (j < count) {
-      blocks[j] = base + local[k];
-    }
-  }
+fn scan_count() -> u32 {
+  return op.hw;
 }
 
 // Uniform over the view and its offscreen band, for the first fill.
@@ -129,14 +86,14 @@ fn transfer(i: u32) {
 }
 
 @compute @workgroup_size(256)
-fn apply(@builtin(global_invocation_id) gid: vec3u, @builtin(workgroup_id) wid: vec3u) {
+fn apply(@builtin(global_invocation_id) gid: vec3u) {
   let i = gid.x;
   if (!selected(i)) {
     return;
   }
 
   // The first n selected. Slot order is unrelated to position, so they're a random sample.
-  if (prefix[i] + blocks[wid.x] >= op.n) {
+  if (block_scan_result(i) >= op.n) {
     return;
   }
 
