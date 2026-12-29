@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "density": {
+    "ink": "density.png",
+    "light": "density.png"
+  },
+  "fallback": {
+    "ink": "fallback.png",
+    "light": "fallback.png"
+  },
+  "transform": {
+    "x": 0.52,
+    "y": 0.5,
+    "scale": 1.08,
+    "rotation": 0,
+    "fit": "contain"
+  },
+  "count": 42000,
+  "dot": 8,
+  "overlap": 0.62,
+  "bindings": [
+    {
+      "from": "density",
+      "to": "size",
+      "curve": [
+        [
+          0,
+          2.24
+        ],
+        [
+          0.5,
+          4.96
+        ],
+        [
+          1,
+          8
+        ]
+      ]
+    }
+  ],
+  "hold": {
+    "scaleRatePerSec": 0.003
+  },
+  "source": {
+    "title": "The Great Wave off Kanagawa",
+    "author": "Katsushika Hokusai",
+    "year": "c. 1831",
+    "url": "https://commons.wikimedia.org/wiki/File:Tsunami_by_hokusai_19th_century.jpg",
+    "license": "Public domain"
+  },
+  "editor": {
+    "image": "source.jpg",
+    "crop": [
+      0.0,
+      0.1,
+      0.985,
+      0.97
+    ],
+    "filters": [
+      {
+        "type": "source",
+        "from": "ink"
+      },
+      {
+        "type": "blur",
+        "radius": 2
+      },
+      {
+        "type": "levels",
+        "black": 0.22,
+        "white": 0.58,
+        "gamma": 0.9
+      },
+      {
+        "type": "feather",
+        "amount": 0.02
+      }
+    ],
+    "tone": 1
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "density": {
+    "ink": "density.png",
+    "light": "density.png"
+  },
+  "fallback": {
+    "ink": "fallback.png",
+    "light": "fallback.png"
+  },
+  "transform": {
+    "x": 0.5,
+    "y": 0.5,
+    "scale": 1.05,
+    "rotation": 0,
+    "fit": "contain"
+  },
+  "count": 42000,
+  "dot": 8,
+  "overlap": 0.62,
+  "bindings": [
+    {
+      "from": "density",
+      "to": "size",
+      "curve": [
+        [
+          0,
+          2.24
+        ],
+        [
+          0.5,
+          4.96
+        ],
+        [
+          1,
+          8
+        ]
+      ]
+    }
+  ],
+  "hold": {
+    "scaleRatePerSec": 0.003
+  },
+  "source": {
+    "title": "The Rhinoceros",
+    "author": "Albrecht Dürer",
+    "year": "1515",
+    "url": "https://commons.wikimedia.org/wiki/File:D%C3%BCrer%27s_Rhinoceros,_1515.jpg",
+    "license": "Public domain"
+  },
+  "editor": {
+    "image": "source.jpg",
+    "crop": [
+      0.0,
+      0.19,
+      1.0,
+      0.97
+    ],
+    "filters": [
+      {
+        "type": "source",
+        "from": "darkness"
+      },
+      {
+        "type": "blur",
+        "radius": 3
+      },
+      {
+        "type": "levels",
+        "black": 0.3,
+        "white": 0.72,
+        "gamma": 1.0
+      },
+      {
+        "type": "feather",
+        "amount": 0.03
+      }
+    ],
+    "tone": 1
+  }
+}

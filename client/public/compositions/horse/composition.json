@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "density": {
+    "ink": "density.png",
+    "light": "density.png"
+  },
+  "fallback": {
+    "ink": "fallback.png",
+    "light": "fallback.png"
+  },
+  "transform": {
+    "x": 0.5,
+    "y": 0.5,
+    "scale": 1.0,
+    "rotation": 0,
+    "fit": "contain"
+  },
+  "count": 42000,
+  "dot": 8,
+  "overlap": 0.62,
+  "bindings": [
+    {
+      "from": "density",
+      "to": "size",
+      "curve": [
+        [
+          0,
+          2.24
+        ],
+        [
+          0.5,
+          4.96
+        ],
+        [
+          1,
+          8
+        ]
+      ]
+    }
+  ],
+  "hold": {
+    "scaleRatePerSec": 0.003
+  },
+  "source": {
+    "title": "The Horse in Motion",
+    "author": "Eadweard Muybridge",
+    "year": "1878",
+    "url": "https://commons.wikimedia.org/wiki/File:The_Horse_in_Motion_high_res.jpg",
+    "license": "Public domain"
+  },
+  "editor": {
+    "image": "source.jpg",
+    "crop": [
+      0.262,
+      0.06,
+      0.4405,
+      0.232
+    ],
+    "filters": [
+      {
+        "type": "source",
+        "from": "darkness"
+      },
+      {
+        "type": "blur",
+        "radius": 1.5
+      },
+      {
+        "type": "levels",
+        "black": 0.22,
+        "white": 0.42,
+        "gamma": 1.0
+      },
+      {
+        "type": "feather",
+        "amount": 0.04
+      }
+    ],
+    "tone": 1
+  }
+}
