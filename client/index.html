@@ -1,19 +1,30 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Felipe Bonchristiano - fbonc</title>
-    <link rel="icon" type="image/x-icon" href="icon.jpg">
-    <style>
-        html, body { margin: 0; min-height: 100%; background: #111; }
-        canvas#webgpu { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Felipe Bonchristiano</title>
+  <meta name="description" content="Felipe Bonchristiano — notable work and writings.">
+  <link rel="icon" type="image/jpeg" href="/icon.jpg">
 </head>
 <body>
+  <canvas id="particles" aria-hidden="true"></canvas>
 
-<canvas id="webgpu"></canvas>
-<script type="module" src="/src/particles/demo/main.ts"></script>
-    
+  <div id="entry" class="entry" role="button" tabindex="0" aria-label="Enter the site" hidden>
+    <p class="entry-hint">press any key</p>
+  </div>
+
+  <div id="site" class="site">
+    <aside id="rail" class="rail"></aside>
+    <main id="stage" class="stage">
+      <div id="stage-box" class="stage-box">
+        <div id="fallback" class="fallback" hidden></div>
+        <figure id="caption" class="caption" aria-live="polite"></figure>
+      </div>
+      <article id="article" class="article" hidden></article>
+    </main>
+  </div>
+
+  <script type="module" src="/src/site/main.ts"></script>
 </body>
 </html>

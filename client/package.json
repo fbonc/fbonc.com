@@ -29,6 +29,9 @@
     "wgsl_reflect": "^1.8.0"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/newsreader": "^6.0.2",
+    "@fontsource/ibm-plex-mono": "^6.0.1",
     "@tailwindcss/vite": "^4.3.0",
     "html2canvas-pro": "^2.0.4"
   }
