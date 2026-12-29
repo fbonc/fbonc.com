@@ -13,23 +13,31 @@ export const LEAVE_FADE = 1;
 /** No dispatch case matches it, so the shader runs the fallback. Matches `NO_BEHAVIOR` in shaders/common.wgsl. */
 export const NO_BEHAVIOR = 0xffff;
 
+/** Matches `NO_FIGURE` in shaders/common.wgsl. */
+export const NO_FIGURE = 0xffffffff;
+
 // ----- Packing a behavior into a row -----
 
 type Type = Behavior['type'];
 type Params<T extends Type> = Omit<Extract<Behavior, { type: T }>, 'type'>;
 
 /** Each behavior's case number in `dispatch` and `dispatch_enter`, shaders/simulate/simulate.wgsl. */
-const BEHAVIOR_IDS: { [T in Type]: number } = { drift: 0, leave: 1 };
+const BEHAVIOR_IDS: { [T in Type]: number } = { drift: 0, leave: 1, arrive: 2 };
 
 type Matches<A, B> = [Required<A>] extends [B] ? ([keyof A] extends [keyof B] ? true : never) : never;
 type WgslParams<T extends Type> = Parameters<(typeof wgsl.writeParams)[T]>[2];
 
 // Fails to compile where a behavior's params struct in shaders/behaviors/ and its type in core have different fields.
-const PARAMS_MATCH_CORE: { [T in Type]: Matches<Params<T>, WgslParams<T>> } = { drift: true, leave: true };
+const PARAMS_MATCH_CORE: { [T in Type]: Matches<Params<T>, WgslParams<T>> } = {
+  drift: true,
+  leave: true,
+  arrive: true,
+};
 
 /** Written for a color or size the behavior leaves out. The shader reads a negative value as "keep the particle's own". */
 const KEEP = -1;
-const KEEP_LOOK = { color: [KEEP, KEEP, KEEP, KEEP], size: KEEP };
+
+const OMITTED = { color: [KEEP, KEEP, KEEP, KEEP], size: KEEP };
 
 function writeBehavior(view: DataView, byteOffset: number, behavior: Behavior): number {
   const id = BEHAVIOR_IDS[behavior.type] as number | undefined;
@@ -37,7 +45,7 @@ function writeBehavior(view: DataView, byteOffset: number, behavior: Behavior): 
 
   const { type, ...params } = behavior;
   const given = Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
-  const resolved = { ...KEEP_LOOK, ...BEHAVIOR_DEFAULTS[type], ...given };
+  const resolved = { ...OMITTED, ...BEHAVIOR_DEFAULTS[type], ...given };
 
   (wgsl.writeParams[type] as (view: DataView, byteOffset: number, values: object) => void)(view, byteOffset, resolved);
 
@@ -83,17 +91,27 @@ export class TroupeTable {
   clear(troupe: number, time: number): void {
     const row = this.emptyRow(troupe);
 
-    wgsl.writeTroupe(this.view, row, { behavior: NO_BEHAVIOR, switchTime: time, blendTau: 0 });
+    wgsl.writeTroupe(this.view, row, { behavior: NO_BEHAVIOR, switchTime: time, blendTau: 0, figure: NO_FIGURE });
     this.dirty = true;
   }
 
   setBehavior(troupe: number, behavior: Behavior, time: number, blendMs: number): void {
+    const figure = this.figureOf(troupe);
     const row = this.emptyRow(troupe);
     const behaviorId = writeBehavior(this.view, row + wgsl.TROUPE.offsets.params, behavior);
 
     // The shader blends by a = mix(a_last, a_new, 1 − e^(−dt/τ)), about 95% done after 3τ, so τ is a third of blendMs.
-    wgsl.writeTroupe(this.view, row, { behavior: behaviorId, switchTime: time, blendTau: blendMs / 3000 });
+    wgsl.writeTroupe(this.view, row, { behavior: behaviorId, switchTime: time, blendTau: blendMs / 3000, figure });
     this.dirty = true;
+  }
+
+  setFigure(troupe: number, figure: number): void {
+    this.view.setUint32(troupe * wgsl.TROUPE.size + wgsl.TROUPE.offsets.figure, figure, true);
+    this.dirty = true;
+  }
+
+  figureOf(troupe: number): number {
+    return this.view.getUint32(troupe * wgsl.TROUPE.size + wgsl.TROUPE.offsets.figure, true);
   }
 
   upload(queue: GPUQueue): void {

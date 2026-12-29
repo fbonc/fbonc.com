@@ -77,15 +77,19 @@ export class MembershipPass {
     this.allocateOps(16);
   }
 
-  encode(encoder: GPUCommandEncoder, ops: readonly MemberOp[], time: number, seed: number, view: Vec2): void {
-    if (!ops.length || this.particles.highWater === 0) return;
+  /** Uploads this frame's ops; encode() then runs them by index, between the assigns around them. */
+  prepare(ops: readonly MemberOp[], time: number, seed: number, view: Vec2): void {
+    if (ops.length) this.writeOps(ops, time, seed, view);
+  }
 
-    this.writeOps(ops, time, seed, view);
+  /** Runs ops [start, end) of the prepared ones. */
+  encode(encoder: GPUCommandEncoder, start: number, end: number): void {
+    if (end <= start || this.particles.highWater === 0) return;
 
     const blocks = Math.ceil(this.particles.highWater / 256);
     const pass = encoder.beginComputePass({ label: 'membership' });
 
-    ops.forEach((_, k) => {
+    for (let k = start; k < end; k++) {
       pass.setBindGroup(0, this.bindGroup, [k * OP_STRIDE]);
 
       pass.setPipeline(this.pipelines.scanLocal);
@@ -96,7 +100,7 @@ export class MembershipPass {
 
       pass.setPipeline(this.pipelines.apply);
       pass.dispatchWorkgroups(blocks);
-    });
+    }
 
     pass.end();
   }

@@ -2,7 +2,7 @@ import { TROUPE_COUNT } from '../state/troupeTable';
 
 /** Staging buffers in flight at once; a frame whose counts find none free skips its readback. */
 const RING_SIZE = 3;
-const COUNTS_BYTES = TROUPE_COUNT * 4;
+const COUNTS_BYTES = 2 * TROUPE_COUNT * 4;
 
 export type TroupeCounts = {
   /** The frame whose simulate pass took these counts. */
@@ -10,6 +10,9 @@ export type TroupeCounts = {
 
   /** Live particles per troupe row, by the row each particle's ctrl names; leaving ones included. */
   perRow: Uint32Array;
+
+  /** Of those, the ones their behavior last judged arrived. */
+  arrivedPerRow: Uint32Array;
 };
 
 type StagingBuffer = { buffer: GPUBuffer; inUse: boolean; frame: number };
@@ -21,7 +24,7 @@ export class Readback {
 
   private staging: StagingBuffer[];
   private copiedThisFrame?: StagingBuffer;
-  private arrived: TroupeCounts[] = [];
+  private ready: TroupeCounts[] = [];
 
   constructor(device: GPUDevice) {
     this.counts = device.createBuffer({
@@ -60,7 +63,12 @@ export class Readback {
 
     staging.buffer.mapAsync(GPUMapMode.READ).then(
       () => {
-        this.arrived.push({ frame: staging.frame, perRow: new Uint32Array(staging.buffer.getMappedRange().slice(0)) });
+        const counts = new Uint32Array(staging.buffer.getMappedRange().slice(0));
+        this.ready.push({
+          frame: staging.frame,
+          perRow: counts.subarray(0, TROUPE_COUNT),
+          arrivedPerRow: counts.subarray(TROUPE_COUNT),
+        });
         staging.buffer.unmap();
         staging.inUse = false;
       },
@@ -69,9 +77,9 @@ export class Readback {
     );
   }
 
-  /** Counts that arrived since the last call, oldest first. */
-  takeArrived(): TroupeCounts[] {
-    return this.arrived.splice(0).sort((a, b) => a.frame - b.frame);
+  /** Counts read back since the last call, oldest first. */
+  takeReady(): TroupeCounts[] {
+    return this.ready.splice(0).sort((a, b) => a.frame - b.frame);
   }
 
   destroy(): void {

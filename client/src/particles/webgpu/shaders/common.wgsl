@@ -23,16 +23,49 @@ struct Troupe {
   behavior: u32,
   switchTime: f32,
   blendTau: f32,       // seconds; 0 = no blending
-  _pad: u32,
+  figure: u32,         // the figure its members' targets come from, or NO_FIGURE
   params: array<vec4f, 16>,
 }
 
+// A particle's target, 32 B, in its troupe's figure's local frame.
+struct Target {
+  local: vec4f,        // xyz; w is the distance when matched, negative until the first update measures it
+  color: u32,          // sRGB unorm8x4, used when the figure has a color map
+  size: f32,           // CSS px diameter at depth scale 1
+  order: f32,          // 0–1, the target's place along the matching curve
+  _pad: u32,
+}
+
+// Where a figure's local frame sits in the view. Flat figures have z = 0 and no camera.
+struct Figure {
+  r0: vec4f,           // rows of the local-to-view rotation; w unused
+  r1: vec4f,
+  r2: vec4f,
+  spin: vec4f,         // axis xyz, rad/s in w: rotation added during the frame
+  color: vec4f,        // the figure's solid color, when it has no color map
+  center: vec2f,       // viewport px of the local origin
+  scale: f32,          // px per local unit
+  camera: f32,         // perspective distance in local units; 0 = flat
+  sizeScale: f32,
+  fog: f32,            // points farther than the origin dim by depthScale^fog
+  colorMap: u32,       // 1: each target carries its own color
+  _pad: u32,
+}
+
+// Rows in the troupe table. Matches TROUPE_COUNT in state/troupeTable.ts.
+const TROUPE_COUNT: u32 = 64u;
+
 const NO_BEHAVIOR: u32 = 0xffffu;
+
+const NO_FIGURE: u32 = 0xffffffffu;
+const FIGURE_COUNT: u32 = 32u;
 
 const F_ALIVE: u32 = 1u;
 const F_SNAP: u32 = 2u;        // just spawned: take target rgb and size outright, fade alpha in
 const F_ENTER: u32 = 4u;       // just spawned offscreen: its behavior places it on the next update
 const F_LEAVING: u32 = 8u;     // released: freed once out of view
+const F_HAS_TARGET: u32 = 16u; // assigned a target in its troupe's figure
+const F_ARRIVED: u32 = 32u;    // its behavior last judged it arrived
 
 fn troupe_of(control: Ctrl) -> u32 {
   return control.troupeFlags & 0xffffu;
@@ -44,4 +77,34 @@ fn flags_of(control: Ctrl) -> u32 {
 
 fn pack_troupe_flags(troupe: u32, flags: u32) -> u32 {
   return (troupe & 0xffffu) | (flags << 16u);
+}
+
+// Rotates v about the unit axis by angle (Rodrigues).
+fn rotate_about(v: vec3f, axis: vec3f, angle: f32) -> vec3f {
+  let c = cos(angle);
+  let s = sin(angle);
+
+  return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
+}
+
+// Where a local point lands in the view `t` seconds into the frame: xy in viewport px, z its depth scale.
+fn project(f: Figure, local: vec3f, t: f32) -> vec3f {
+  var p = vec3f(dot(f.r0.xyz, local), dot(f.r1.xyz, local), dot(f.r2.xyz, local));
+  if (f.spin.w != 0.0) {
+    p = rotate_about(p, f.spin.xyz, f.spin.w * t);
+  }
+
+  var depth = 1.0;
+  if (f.camera > 0.0) {
+    depth = f.camera / max(f.camera + p.z, 0.05 * f.camera);
+  }
+
+  return vec3f(f.center + f.scale * depth * p.xy, depth);
+}
+
+// The local point under a viewport position, for flat figures.
+fn unproject_flat(f: Figure, pos: vec2f) -> vec2f {
+  let q = (pos - f.center) / f.scale;
+
+  return vec2f(f.r0.x * q.x + f.r1.x * q.y, f.r0.y * q.x + f.r1.y * q.y);
 }

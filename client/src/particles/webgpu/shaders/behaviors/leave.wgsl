@@ -6,7 +6,7 @@ fn leave_params(troupeIndex: u32) -> LeaveParams {
   return LeaveParams(troupes[troupeIndex].params[0].x);
 }
 
-fn leave_enter(ctx: Ctx, params: LeaveParams, r: vec2f) -> vec2f {
+fn leave_enter(particle: Particle, ctx: Ctx, params: LeaveParams, r: vec2f) -> vec2f {
   return around_view(ctx.view, r);
 }
 

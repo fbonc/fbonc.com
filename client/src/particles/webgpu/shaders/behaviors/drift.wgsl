@@ -15,7 +15,7 @@ fn drift_params(troupeIndex: u32) -> DriftParams {
   return DriftParams(block[0].x, block[0].y, block[0].z, block[0].w, block[1], block[2].x);
 }
 
-fn drift_enter(ctx: Ctx, params: DriftParams, r: vec2f) -> vec2f {
+fn drift_enter(particle: Particle, ctx: Ctx, params: DriftParams, r: vec2f) -> vec2f {
   return around_view(ctx.view, r);
 }
 

@@ -14,7 +14,6 @@ const MODE_SPAWN: u32 = 0u;
 const MODE_TRANSFER: u32 = 1u;
 const MODE_RELEASE: u32 = 2u;   // a transfer that also marks the particles leaving
 
-
 @group(0) @binding(0) var<uniform> op: Op;
 @group(0) @binding(1) var<storage, read_write> motion: array<Motion>;
 @group(0) @binding(2) var<storage, read_write> look: array<Look>;
@@ -77,7 +76,8 @@ fn spawn(i: u32) {
 }
 
 fn transfer(i: u32) {
-  var flags = flags_of(ctrl[i]);
+  // The new troupe has its own figure, or none.
+  var flags = flags_of(ctrl[i]) & ~(F_HAS_TARGET | F_ARRIVED);
   if (op.mode == MODE_RELEASE) {
     flags |= F_LEAVING;
   }

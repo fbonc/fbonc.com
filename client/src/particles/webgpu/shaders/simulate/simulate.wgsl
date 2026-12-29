@@ -17,13 +17,23 @@ const ACCEL_TAU: f32 = 0.05;
 @group(0) @binding(1) var<storage, read_write> motion: array<Motion>;
 @group(0) @binding(2) var<storage, read_write> look: array<Look>;
 @group(0) @binding(3) var<storage, read_write> ctrl: array<Ctrl>;
-@group(0) @binding(4) var<storage, read> troupes: array<Troupe, 64>;
+@group(0) @binding(4) var<storage, read> troupes: array<Troupe, TROUPE_COUNT>;
 
-// Live particles at the end of the frame, counted by the troupe row in each one's ctrl; the CPU reads it back.
-@group(0) @binding(5) var<storage, read_write> troupeCounts: array<atomic<u32>, 64>;
+// At the end of the frame, counted by the troupe row in each particle's ctrl: live particles in the first
+// TROUPE_COUNT entries, arrived ones in the next. The CPU reads it back.
+@group(0) @binding(5) var<storage, read_write> troupeCounts: array<atomic<u32>, 2 * TROUPE_COUNT>;
+
+@group(0) @binding(6) var<storage, read_write> targets: array<Target>;
+@group(0) @binding(7) var<storage, read> figures: array<Figure, FIGURE_COUNT>;
 
 // Each workgroup totals its own particles first, so the buffer above gets one add per row instead of one per particle.
-var<workgroup> workgroupCounts: array<atomic<u32>, 64>;
+var<workgroup> workgroupCounts: array<atomic<u32>, 2 * TROUPE_COUNT>;
+
+// update_particle's result: its troupe row, and whether it has arrived.
+struct Counted {
+  troupe: u32,
+  arrived: bool,
+}
 
 const NOT_ALIVE: u32 = 0xffffffffu;
 
@@ -32,15 +42,17 @@ fn dispatch(behavior: u32, particle: Particle, ctx: Ctx, troupeIndex: u32) -> Ou
   switch behavior {
     case 0u: { return drift(particle, ctx, drift_params(troupeIndex)); }
     case 1u: { return leave(particle, ctx, leave_params(troupeIndex)); }
+    case 2u: { return arrive(particle, ctx, arrive_params(troupeIndex)); }
     default: { return behavior_fallback(particle, ctx); }
   }
 }
 
 // Where a new particle starts, by its troupe's behavior.
-fn dispatch_enter(behavior: u32, ctx: Ctx, troupeIndex: u32, r: vec2f) -> vec2f {
+fn dispatch_enter(behavior: u32, particle: Particle, ctx: Ctx, troupeIndex: u32, r: vec2f) -> vec2f {
   switch behavior {
-    case 0u: { return drift_enter(ctx, drift_params(troupeIndex), r); }
-    case 1u: { return leave_enter(ctx, leave_params(troupeIndex), r); }
+    case 0u: { return drift_enter(particle, ctx, drift_params(troupeIndex), r); }
+    case 1u: { return leave_enter(particle, ctx, leave_params(troupeIndex), r); }
+    case 2u: { return arrive_enter(particle, ctx, arrive_params(troupeIndex), r); }
     default: { return around_view(ctx.view, r); }
   }
 }
@@ -66,14 +78,17 @@ fn relax_color(cur: vec4f, tgt: vec4f, k: f32) -> vec4f {
 
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_index) li: u32) {
-  let troupeIndex = update_particle(gid.x);
-  if (troupeIndex != NOT_ALIVE) {
-    atomicAdd(&workgroupCounts[troupeIndex], 1u);
+  let counted = update_particle(gid.x);
+  if (counted.troupe != NOT_ALIVE) {
+    atomicAdd(&workgroupCounts[counted.troupe], 1u);
+    if (counted.arrived) {
+      atomicAdd(&workgroupCounts[TROUPE_COUNT + counted.troupe], 1u);
+    }
   }
 
   workgroupBarrier();
 
-  if (li < 64u) {
+  if (li < 2u * TROUPE_COUNT) {
     let count = atomicLoad(&workgroupCounts[li]);
     if (count > 0u) {
       atomicAdd(&troupeCounts[li], count);
@@ -81,16 +96,34 @@ fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_ind
   }
 }
 
+// Where the particle's target is `t` seconds into the frame, and how it looks there.
+fn place_target(particle: ptr<function, Particle>, matched: Target, figure: Figure, t: f32) {
+  let here = project(figure, matched.local.xyz, t);
+  let next = project(figure, matched.local.xyz, t + F.dt);
+
+  (*particle).targetPos = here.xy;
+  (*particle).targetVel = (next.xy - here.xy) / F.dt;
+  (*particle).depth = here.z;
+  (*particle).targetSize = matched.size * figure.sizeScale * here.z;
+
+  var color = figure.color;
+  if (figure.colorMap != 0u) {
+    color = unpack4x8unorm(matched.color);
+  }
+  color.a *= pow(min(here.z, 1.0), figure.fog);
+  (*particle).targetColor = color;
+}
+
 // Runs one particle's steps for this frame; returns its troupe row, or NOT_ALIVE if it is free afterwards.
-fn update_particle(i: u32) -> u32 {
+fn update_particle(i: u32) -> Counted {
   if (i >= F.hw) {
-    return NOT_ALIVE;
+    return Counted(NOT_ALIVE, false);
   }
 
   var control = ctrl[i];
   var flags = flags_of(control);
   if ((flags & F_ALIVE) == 0u) {
-    return NOT_ALIVE;
+    return Counted(NOT_ALIVE, false);
   }
 
   let troupeIndex = troupe_of(control);
@@ -117,18 +150,48 @@ fn update_particle(i: u32) -> u32 {
   var ctx: Ctx;
   ctx.dt = F.dt;
   ctx.view = F.view;
+  ctx.hasTarget = (flags & F_HAS_TARGET) != 0u && troupe.figure < FIGURE_COUNT;
+
+  var matched: Target;
+  var figure: Figure;
+  if (ctx.hasTarget) {
+    matched = targets[i];
+    figure = figures[troupe.figure];
+    particle.order = matched.order;
+    place_target(&particle, matched, figure, 0.0);
+  }
 
   if ((flags & F_ENTER) != 0u) {
     let seed = hash(i ^ hash(F.seed ^ 0x5bd1e995u));
-    particle.pos = dispatch_enter(troupe.behavior, ctx, troupeIndex, vec2f(rand(seed), rand(hash(seed))));
+    particle.pos = dispatch_enter(troupe.behavior, particle, ctx, troupeIndex, vec2f(rand(seed), rand(hash(seed))));
     flags &= ~F_ENTER;
   }
+
+  // The distance at matching, measured on the first update after it.
+  if (ctx.hasTarget && matched.local.w < 0.0) {
+    matched.local.w = max(distance(particle.pos, particle.targetPos), 1.0);
+    targets[i].local.w = matched.local.w;
+  }
+  particle.startDistance = matched.local.w;
+
+  var arrived = (flags & F_ARRIVED) != 0u;
+  var lookRate = 0.0;
 
   for (var step = 0u; step < F.steps; step++) {
     let now = F.time + f32(step) * F.dt;
     ctx.time = now;
     ctx.sinceSwitch = max(now - control.switchTime, 0.0);
     ctx.seed = hash(i ^ hash(F.seed + step));
+
+    if (ctx.hasTarget && step > 0u) {
+      place_target(&particle, matched, figure, f32(step) * F.dt);
+    }
+
+    // The figure's look is the default; a behavior's own color or size wins.
+    if (ctx.hasTarget) {
+      colorT = particle.targetColor;
+      sizeT = particle.targetSize;
+    }
 
     let o = dispatch(troupe.behavior, particle, ctx, troupeIndex);
 
@@ -150,7 +213,13 @@ fn update_particle(i: u32) -> u32 {
     if ((o.writes & WRITE_SIZE) != 0u) {
       sizeT = o.sizeTarget;
     }
+    if ((o.writes & WRITE_ARRIVED) != 0u) {
+      arrived = o.arrived;
+    }
+    lookRate = o.lookRate;
   }
+
+  flags = select(flags & ~F_ARRIVED, flags | F_ARRIVED, arrived);
 
   // A leaving particle that outstays its timeout fades out where it is.
   let sinceSwitch = F.time + f32(F.steps) * F.dt - control.switchTime;
@@ -167,7 +236,7 @@ fn update_particle(i: u32) -> u32 {
     flags &= ~F_SNAP;
   }
 
-  let k = 1.0 - exp(-f32(F.steps) * F.dt / F.appearTau);
+  let k = 1.0 - exp(-f32(F.steps) * F.dt * select(1.0 / F.appearTau, lookRate, lookRate > 0.0));
   color = relax_color(color, colorT, k);
   size = mix(size, sizeT, k);
 
@@ -184,5 +253,5 @@ fn update_particle(i: u32) -> u32 {
   control.troupeFlags = pack_troupe_flags(troupeIndex, flags);
   ctrl[i] = control;
 
-  return select(NOT_ALIVE, troupeIndex, (flags & F_ALIVE) != 0u);
+  return Counted(select(NOT_ALIVE, troupeIndex, (flags & F_ALIVE) != 0u), arrived);
 }

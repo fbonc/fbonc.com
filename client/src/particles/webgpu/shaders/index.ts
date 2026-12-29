@@ -1,5 +1,6 @@
 import type { Behavior } from '../../core';
 
+import assign from './assign.wgsl?raw';
 import common from './common.wgsl?raw';
 import membership from './membership.wgsl?raw';
 import render from './render.wgsl?raw';
@@ -14,14 +15,19 @@ import edges from './lib/edges.wgsl?raw';
 import noise from './lib/noise.wgsl?raw';
 import random from './lib/random.wgsl?raw';
 import scan from './lib/scan.wgsl?raw';
+import seek from './lib/seek.wgsl?raw';
 
+import arrive from './behaviors/arrive.wgsl?raw';
 import drift from './behaviors/drift.wgsl?raw';
 import leave from './behaviors/leave.wgsl?raw';
 
-const behaviors = { drift, leave } satisfies Record<Behavior['type'], string>;
+const behaviors = { drift, leave, arrive } satisfies Record<Behavior['type'], string>;
 
 const join = (...parts: string[]) => parts.join('\n');
 
 export const membershipSource = join(common, random, edges, scan, membership, blockScan);
+export const assignSource = join(common, edges, scan, assign, blockScan);
 export const renderSource = join(common, render);
-export const simulateSource = join(common, random, color, noise, contain, edges, abi, ...Object.values(behaviors), simulate);
+export const simulateSource = join(
+  common, random, color, noise, contain, edges, abi, seek, ...Object.values(behaviors), simulate,
+);

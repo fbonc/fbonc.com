@@ -68,6 +68,7 @@ export type Troupe = {
   behavior: number;
   switchTime: number;
   blendTau: number;
+  figure: number;
 };
 
 export const TROUPE = {
@@ -76,6 +77,7 @@ export const TROUPE = {
     behavior: 0,
     switchTime: 4,
     blendTau: 8,
+    figure: 12,
     params: 16,
   },
 } as const;
@@ -84,6 +86,95 @@ export function writeTroupe(view: DataView, byteOffset: number, values: Troupe):
   view.setUint32(byteOffset + 0, values.behavior, true);
   view.setFloat32(byteOffset + 4, values.switchTime, true);
   view.setFloat32(byteOffset + 8, values.blendTau, true);
+  view.setUint32(byteOffset + 12, values.figure, true);
+}
+
+export type Target = {
+  local: readonly [number, number, number, number];
+  color: number;
+  size: number;
+  order: number;
+};
+
+export const TARGET = {
+  size: 32,
+  offsets: {
+    local: 0,
+    color: 16,
+    size: 20,
+    order: 24,
+  },
+} as const;
+
+export function writeTarget(view: DataView, byteOffset: number, values: Target): void {
+  view.setFloat32(byteOffset + 0, values.local[0], true);
+  view.setFloat32(byteOffset + 4, values.local[1], true);
+  view.setFloat32(byteOffset + 8, values.local[2], true);
+  view.setFloat32(byteOffset + 12, values.local[3], true);
+  view.setUint32(byteOffset + 16, values.color, true);
+  view.setFloat32(byteOffset + 20, values.size, true);
+  view.setFloat32(byteOffset + 24, values.order, true);
+}
+
+export type Figure = {
+  r0: readonly [number, number, number, number];
+  r1: readonly [number, number, number, number];
+  r2: readonly [number, number, number, number];
+  spin: readonly [number, number, number, number];
+  color: readonly [number, number, number, number];
+  center: readonly [number, number];
+  scale: number;
+  camera: number;
+  sizeScale: number;
+  fog: number;
+  colorMap: number;
+};
+
+export const FIGURE = {
+  size: 112,
+  offsets: {
+    r0: 0,
+    r1: 16,
+    r2: 32,
+    spin: 48,
+    color: 64,
+    center: 80,
+    scale: 88,
+    camera: 92,
+    sizeScale: 96,
+    fog: 100,
+    colorMap: 104,
+  },
+} as const;
+
+export function writeFigure(view: DataView, byteOffset: number, values: Figure): void {
+  view.setFloat32(byteOffset + 0, values.r0[0], true);
+  view.setFloat32(byteOffset + 4, values.r0[1], true);
+  view.setFloat32(byteOffset + 8, values.r0[2], true);
+  view.setFloat32(byteOffset + 12, values.r0[3], true);
+  view.setFloat32(byteOffset + 16, values.r1[0], true);
+  view.setFloat32(byteOffset + 20, values.r1[1], true);
+  view.setFloat32(byteOffset + 24, values.r1[2], true);
+  view.setFloat32(byteOffset + 28, values.r1[3], true);
+  view.setFloat32(byteOffset + 32, values.r2[0], true);
+  view.setFloat32(byteOffset + 36, values.r2[1], true);
+  view.setFloat32(byteOffset + 40, values.r2[2], true);
+  view.setFloat32(byteOffset + 44, values.r2[3], true);
+  view.setFloat32(byteOffset + 48, values.spin[0], true);
+  view.setFloat32(byteOffset + 52, values.spin[1], true);
+  view.setFloat32(byteOffset + 56, values.spin[2], true);
+  view.setFloat32(byteOffset + 60, values.spin[3], true);
+  view.setFloat32(byteOffset + 64, values.color[0], true);
+  view.setFloat32(byteOffset + 68, values.color[1], true);
+  view.setFloat32(byteOffset + 72, values.color[2], true);
+  view.setFloat32(byteOffset + 76, values.color[3], true);
+  view.setFloat32(byteOffset + 80, values.center[0], true);
+  view.setFloat32(byteOffset + 84, values.center[1], true);
+  view.setFloat32(byteOffset + 88, values.scale, true);
+  view.setFloat32(byteOffset + 92, values.camera, true);
+  view.setFloat32(byteOffset + 96, values.sizeScale, true);
+  view.setFloat32(byteOffset + 100, values.fog, true);
+  view.setUint32(byteOffset + 104, values.colorMap, true);
 }
 
 export type Frame = {
@@ -166,6 +257,46 @@ export function writeOp(view: DataView, byteOffset: number, values: Op): void {
   view.setFloat32(byteOffset + 36, values.view[1], true);
 }
 
+export type Job = {
+  round: number;
+  troupe: number;
+  n: number;
+  hw: number;
+  shift: number;
+  source: number;
+  curve: number;
+  targetBase: number;
+  view: readonly [number, number];
+};
+
+export const JOB = {
+  size: 40,
+  offsets: {
+    round: 0,
+    troupe: 4,
+    n: 8,
+    hw: 12,
+    shift: 16,
+    source: 20,
+    curve: 24,
+    targetBase: 28,
+    view: 32,
+  },
+} as const;
+
+export function writeJob(view: DataView, byteOffset: number, values: Job): void {
+  view.setUint32(byteOffset + 0, values.round, true);
+  view.setUint32(byteOffset + 4, values.troupe, true);
+  view.setUint32(byteOffset + 8, values.n, true);
+  view.setUint32(byteOffset + 12, values.hw, true);
+  view.setUint32(byteOffset + 16, values.shift, true);
+  view.setUint32(byteOffset + 20, values.source, true);
+  view.setUint32(byteOffset + 24, values.curve, true);
+  view.setUint32(byteOffset + 28, values.targetBase, true);
+  view.setFloat32(byteOffset + 32, values.view[0], true);
+  view.setFloat32(byteOffset + 36, values.view[1], true);
+}
+
 export type View = {
   css: readonly [number, number];
   px: readonly [number, number];
@@ -187,6 +318,60 @@ export function writeView(view: DataView, byteOffset: number, values: View): voi
   view.setFloat32(byteOffset + 8, values.px[0], true);
   view.setFloat32(byteOffset + 12, values.px[1], true);
   view.setFloat32(byteOffset + 16, values.dpr, true);
+}
+
+export type ArriveParams = {
+  speed: number;
+  brake: number;
+  overshoot: number;
+  curve: number;
+  stagger: number;
+  swirl: number;
+  wander: number;
+  eps: number;
+  vMin: number;
+  appear: number;
+  fade: number;
+  color: readonly [number, number, number, number];
+  size: number;
+};
+
+export const ARRIVE_PARAMS = {
+  size: 80,
+  offsets: {
+    speed: 0,
+    brake: 4,
+    overshoot: 8,
+    curve: 12,
+    stagger: 16,
+    swirl: 20,
+    wander: 24,
+    eps: 28,
+    vMin: 32,
+    appear: 36,
+    fade: 40,
+    color: 48,
+    size: 64,
+  },
+} as const;
+
+export function writeArriveParams(view: DataView, byteOffset: number, values: ArriveParams): void {
+  view.setFloat32(byteOffset + 0, values.speed, true);
+  view.setFloat32(byteOffset + 4, values.brake, true);
+  view.setFloat32(byteOffset + 8, values.overshoot, true);
+  view.setFloat32(byteOffset + 12, values.curve, true);
+  view.setFloat32(byteOffset + 16, values.stagger, true);
+  view.setFloat32(byteOffset + 20, values.swirl, true);
+  view.setFloat32(byteOffset + 24, values.wander, true);
+  view.setFloat32(byteOffset + 28, values.eps, true);
+  view.setFloat32(byteOffset + 32, values.vMin, true);
+  view.setFloat32(byteOffset + 36, values.appear, true);
+  view.setFloat32(byteOffset + 40, values.fade, true);
+  view.setFloat32(byteOffset + 48, values.color[0], true);
+  view.setFloat32(byteOffset + 52, values.color[1], true);
+  view.setFloat32(byteOffset + 56, values.color[2], true);
+  view.setFloat32(byteOffset + 60, values.color[3], true);
+  view.setFloat32(byteOffset + 64, values.size, true);
 }
 
 export type DriftParams = {
@@ -239,6 +424,7 @@ export function writeLeaveParams(view: DataView, byteOffset: number, values: Lea
 
 /** Each behavior's params writer, by its file name in shaders/behaviors/. */
 export const writeParams = {
+  arrive: writeArriveParams,
   drift: writeDriftParams,
   leave: writeLeaveParams,
 } as const;

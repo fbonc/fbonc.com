@@ -1,5 +1,6 @@
 import { simulateSource } from '../shaders';
 import * as wgsl from '../shaders/layouts';
+import type { FigureTable } from '../state/figures';
 import type { Particles } from '../state/particles';
 import { LEAVE_FADE, LEAVE_TIMEOUT, type TroupeTable } from '../state/troupeTable';
 
@@ -28,6 +29,7 @@ export class SimulatePass {
     private device: GPUDevice,
     private particles: Particles,
     troupeTable: TroupeTable,
+    figures: FigureTable,
     private troupeCounts: GPUBuffer,
   ) {
     const storage = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({
@@ -45,6 +47,8 @@ export class SimulatePass {
         storage(3, 'storage'),            // ctrl
         storage(4, 'read-only-storage'),  // troupes
         storage(5, 'storage'),            // troupe counts
+        storage(6, 'storage'),            // targets
+        storage(7, 'read-only-storage'),  // figures
       ],
     });
     this.pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindLayout] });
@@ -65,6 +69,8 @@ export class SimulatePass {
         { binding: 3, resource: { buffer: particles.ctrl } },
         { binding: 4, resource: { buffer: troupeTable.buffer } },
         { binding: 5, resource: { buffer: troupeCounts } },
+        { binding: 6, resource: { buffer: particles.targets } },
+        { binding: 7, resource: { buffer: figures.buffer } },
       ],
     });
   }
