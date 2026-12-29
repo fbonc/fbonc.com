@@ -407,6 +407,43 @@ export function writeDriftParams(view: DataView, byteOffset: number, values: Dri
   view.setFloat32(byteOffset + 32, values.size, true);
 }
 
+export type ExplodeParams = {
+  center: readonly [number, number];
+  speed: number;
+  spread: number;
+  drag: number;
+  fade: number;
+  color: readonly [number, number, number, number];
+  size: number;
+};
+
+export const EXPLODE_PARAMS = {
+  size: 64,
+  offsets: {
+    center: 0,
+    speed: 8,
+    spread: 12,
+    drag: 16,
+    fade: 20,
+    color: 32,
+    size: 48,
+  },
+} as const;
+
+export function writeExplodeParams(view: DataView, byteOffset: number, values: ExplodeParams): void {
+  view.setFloat32(byteOffset + 0, values.center[0], true);
+  view.setFloat32(byteOffset + 4, values.center[1], true);
+  view.setFloat32(byteOffset + 8, values.speed, true);
+  view.setFloat32(byteOffset + 12, values.spread, true);
+  view.setFloat32(byteOffset + 16, values.drag, true);
+  view.setFloat32(byteOffset + 20, values.fade, true);
+  view.setFloat32(byteOffset + 32, values.color[0], true);
+  view.setFloat32(byteOffset + 36, values.color[1], true);
+  view.setFloat32(byteOffset + 40, values.color[2], true);
+  view.setFloat32(byteOffset + 44, values.color[3], true);
+  view.setFloat32(byteOffset + 48, values.size, true);
+}
+
 export type LeaveParams = {
   speed: number;
 };
@@ -426,5 +463,6 @@ export function writeLeaveParams(view: DataView, byteOffset: number, values: Lea
 export const writeParams = {
   arrive: writeArriveParams,
   drift: writeDriftParams,
+  explode: writeExplodeParams,
   leave: writeLeaveParams,
 } as const;

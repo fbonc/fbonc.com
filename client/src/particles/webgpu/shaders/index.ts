@@ -19,9 +19,10 @@ import seek from './lib/seek.wgsl?raw';
 
 import arrive from './behaviors/arrive.wgsl?raw';
 import drift from './behaviors/drift.wgsl?raw';
+import explode from './behaviors/explode.wgsl?raw';
 import leave from './behaviors/leave.wgsl?raw';
 
-const behaviors = { drift, leave, arrive } satisfies Record<Behavior['type'], string>;
+const behaviors = { drift, leave, arrive, explode } satisfies Record<Behavior['type'], string>;
 
 const join = (...parts: string[]) => parts.join('\n');
 

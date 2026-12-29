@@ -1,6 +1,6 @@
-import type { Color } from './primitives';
+import type { Color, Vec2 } from './primitives';
 
-export type Behavior = Drift | Leave | Arrive;
+export type Behavior = Drift | Leave | Arrive | Explode;
 
 // ----- Behaviors -----
 
@@ -40,17 +40,29 @@ export type Arrive = {
 };
 
 
+/** One kick away from `center`, then drag. */
+export type Explode = {
+  type: 'explode';
+  center?: Vec2;      // viewport CSS px; omitted: the center of the view
+  speed?: number;     // px/s, mean kick
+  spread?: number;    // 0–1, randomness of each kick's speed and direction
+  drag?: number;      // 1/s
+  fade?: number;      // s: how slowly color and size ease to `color` and `size`; 0 is the engine's default
+  color?: Color;      // omitted: particles keep theirs
+  size?: number;      // omitted: particles keep theirs
+};
 
 
 // ---------------------
 
 type Params<T extends Behavior['type']> = Omit<Extract<Behavior, { type: T }>, 'type'>;
 
-/** Params with no default: omitted, they mean keep the particle's own. */
-type Optional = 'color' | 'size';
+/** Params with no default: omitted, they mean keep (color, size) or a fallback the behavior documents (center). */
+type Optional = 'color' | 'size' | 'center';
 
 export const BEHAVIOR_DEFAULTS = {
   drift: { speed: 24, scale: 0.0025, evolve: 0.04, k: 4 },
   leave: { speed: 500 },
   arrive: { speed: 900, brake: 1800, overshoot: 0, curve: 2.5, stagger: 0, swirl: 0, wander: 0, eps: 1.5, vMin: 12, appear: 0, fade: 0 },
+  explode: { speed: 700, spread: 0.6, drag: 1.6, fade: 0 },
 } satisfies { [T in Behavior['type']]: Required<Omit<Params<T>, Optional>> };

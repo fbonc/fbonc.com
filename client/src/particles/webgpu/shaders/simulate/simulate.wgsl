@@ -43,6 +43,7 @@ fn dispatch(behavior: u32, particle: Particle, ctx: Ctx, troupeIndex: u32) -> Ou
     case 0u: { return drift(particle, ctx, drift_params(troupeIndex)); }
     case 1u: { return leave(particle, ctx, leave_params(troupeIndex)); }
     case 2u: { return arrive(particle, ctx, arrive_params(troupeIndex)); }
+    case 3u: { return explode(particle, ctx, explode_params(troupeIndex)); }
     default: { return behavior_fallback(particle, ctx); }
   }
 }
@@ -53,6 +54,7 @@ fn dispatch_enter(behavior: u32, particle: Particle, ctx: Ctx, troupeIndex: u32,
     case 0u: { return drift_enter(particle, ctx, drift_params(troupeIndex), r); }
     case 1u: { return leave_enter(particle, ctx, leave_params(troupeIndex), r); }
     case 2u: { return arrive_enter(particle, ctx, arrive_params(troupeIndex), r); }
+    case 3u: { return explode_enter(particle, ctx, explode_params(troupeIndex), r); }
     default: { return around_view(ctx.view, r); }
   }
 }
@@ -181,6 +183,7 @@ fn update_particle(i: u32) -> Counted {
     let now = F.time + f32(step) * F.dt;
     ctx.time = now;
     ctx.sinceSwitch = max(now - control.switchTime, 0.0);
+    ctx.firstStep = now - control.switchTime < F.dt * 0.5 && now >= control.switchTime;
     ctx.seed = hash(i ^ hash(F.seed + step));
 
     if (ctx.hasTarget && step > 0u) {
@@ -202,8 +205,8 @@ fn update_particle(i: u32) -> Counted {
     }
     let a = mix(m.acc, o.accel, 1.0 - exp(-F.dt / tau));
 
-    // Semi-implicit Euler.
-    particle.vel += a * F.dt;
+    // Semi-implicit Euler; a kick lands whole, outside the blend.
+    particle.vel += a * F.dt + o.kick;
     particle.pos += particle.vel * F.dt;
     m.acc = a;
 

@@ -21,11 +21,13 @@ struct Ctx {
   sinceSwitch: f32,    // seconds since this particle's behavior switch
   view: vec2f,         // viewport size, CSS px
   seed: u32,           // per particle and step; pass to rand()
+  firstStep: bool,     // the first step since the switch
   hasTarget: bool,
 }
 
 struct Out {
   accel: vec2f,        // eased during the switch window
+  kick: vec2f,         // added to velocity once, never eased
   colorTarget: vec4f,
   sizeTarget: f32,
   arrived: bool,
