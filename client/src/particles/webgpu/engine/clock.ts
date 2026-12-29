@@ -1,24 +1,23 @@
-/** Simulation step, seconds. */
+/** Longest simulation step, seconds. */
 export const STEP = 1 / 120;
 
 const MAX_SUBSTEPS = 4;
 
-/** Turns frame times into whole fixed steps. Steps beyond the cap are dropped, never stretched. */
+/**
+ * Splits each frame's time into equal steps no longer than STEP, so motion always matches real time: whole fixed
+ * steps would alternate 1, 2 and 3 a frame as frame times wobble, and stutter. Time past MAX_SUBSTEPS steps (a
+ * stall, a background tab) is dropped, never stretched.
+ */
 export class StepClock {
-  private acc = 0;
   private last?: number;
 
-  advance(nowMs: number): number {
-    const dt = this.last === undefined ? 0 : Math.max(0, (nowMs - this.last) / 1000);
+  advance(nowMs: number): { steps: number; dt: number } {
+    const elapsed = this.last === undefined ? 0 : Math.max(0, (nowMs - this.last) / 1000);
     this.last = nowMs;
-    this.acc += dt;
 
-    const steps = Math.min(Math.floor(this.acc / STEP), MAX_SUBSTEPS);
-    this.acc -= steps * STEP;
-    if (this.acc >= STEP) {
-      this.acc %= STEP;
-    }
+    const frame = Math.min(elapsed, MAX_SUBSTEPS * STEP);
+    const steps = frame > 0 ? Math.ceil(frame / STEP - 1e-3) : 0;
 
-    return steps;
+    return { steps, dt: steps > 0 ? frame / steps : STEP };
   }
 }

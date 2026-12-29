@@ -1,6 +1,6 @@
 import type { Behavior, ParticleEngine, TroupeH, View } from '../core';
 import { Accounting } from './engine/accounting';
-import { STEP, StepClock } from './engine/clock';
+import { StepClock } from './engine/clock';
 import { acquireGpu, type Gpu } from './engine/device';
 import { Readback, type TroupeCounts } from './engine/readback';
 import { MembershipPass, type MemberOp } from './passes/membership';
@@ -82,7 +82,7 @@ export class WebGPUEngine implements ParticleEngine {
     }
 
     const { device, context } = this.gpu;
-    const steps = this.clock.advance(nowMs);
+    const { steps, dt } = this.clock.advance(nowMs);
     const encoder = device.createCommandEncoder({ label: 'frame' });
     const seed = Math.imul(++this.frameIndex, 0x9e3779b9) >>> 0;
     const canvas = this.canvas!;
@@ -90,7 +90,7 @@ export class WebGPUEngine implements ParticleEngine {
     this.troupeTable.upload(device.queue);
 
     this.membershipPass.encode(encoder, this.ops.splice(0), this.simTime, seed, this.view.size);
-    const simulated = this.simulatePass.encode(encoder, { time: this.simTime, dt: STEP, steps, seed, view: this.view.size });
+    const simulated = this.simulatePass.encode(encoder, { time: this.simTime, dt, steps, seed, view: this.view.size });
     if (simulated) {
       this.readback.encodeCopy(encoder, this.frameIndex);
     }
@@ -105,7 +105,7 @@ export class WebGPUEngine implements ParticleEngine {
 
     device.queue.submit([encoder.finish()]);
     this.readback.startMapping();
-    this.simTime += steps * STEP;
+    this.simTime += steps * dt;
   }
 
   setView(v: View): void {
