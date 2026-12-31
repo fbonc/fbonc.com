@@ -215,6 +215,7 @@ html.has-particles .rail > * {
 }
 
 .section {
+  white-space: nowrap;
   font-size: 1.2rem;
   font-weight: 520;
   line-height: 1.55;
@@ -227,9 +228,9 @@ html.has-particles .rail > * {
 
 .elsewhere {
   display: grid;
-  grid-template-columns: auto auto;
+  grid-template-columns: auto auto auto;
   grid-auto-rows: calc(1.2rem * 1.55);
-  column-gap: 1.6rem;
+  column-gap: clamp(1rem, 3vw, 1.6rem);
   align-items: baseline;
   font-size: var(--small);
   color: var(--quiet);

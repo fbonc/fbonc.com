@@ -7,15 +7,16 @@ export const THEME: ThemeName = 'paper';
 export const PERSON = {
   name: 'Felipe Bonchristiano',
   about: [
-    'Lorem ipsum dolor sit amet, consectetur adipiscing elit at [Lorem Ipsum](https://example.com/), sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation.',
-    'Duis aute irure dolor in reprehenderit in [voluptate](https://example.com/) velit esse cillum dolore, and previously at [Fugiat Nulla](https://example.com/), excepteur sint occaecat cupidatat.',
+    'Brazilian-British second-year at [UIUC](https://illinois.edu/), studying Mathematics & Computer Science with a minor in Philosophy.',
+    'I research uncertainty guarantees for healthcare AI in Professor Jimeng Sun\'s [SunLab](https://www.sunlab.org/).',
   ],
 
   links: [
-    { label: 'LinkedIn', href: 'https://www.linkedin.com/' },
-    { label: 'X', href: 'https://x.com/' },
+    { label: 'LinkedIn', href: 'https://www.linkedin.com/fbonc' },
+    { label: 'X', href: 'https://x.com/fboncc' },
     { label: 'GitHub', href: 'https://github.com/fbonc' },
     { label: 'Résumé', href: '/resume.pdf' },
+    { label: 'Email', href: 'mailto:felipe.bonchristiano@outlook.com' },
   ],
 };
 

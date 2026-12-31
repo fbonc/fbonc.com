@@ -21,7 +21,7 @@ export function homeRail(): string {
         <li><a class="section" href="/writings" data-link>Writings</a></li>
       </ul>
       <ul class="elsewhere" aria-label="Elsewhere">
-        ${PERSON.links.map((l) => `<li><a href="${l.href}" target="_blank" rel="noopener">${escape(l.label)}</a></li>`).join('')}
+        ${PERSON.links.map((l) => `<li><a href="${l.href}"${l.href.startsWith('mailto:') ? ` title="${l.href.slice(7)}"` : ' target="_blank" rel="noopener"'}>${escape(l.label)}</a></li>`).join('')}
       </ul>
     </nav>
   `);
