@@ -30,13 +30,11 @@ const STAGE_BUDGET = 46_000;
 
 // ----- Motion -----
 
-// One motion for everything the particles draw (text, images, objects), so every change reads the same way: the
-// old shape lets go in a burst, the new one forms, and it settles: images into an even stipple, text into the real
-// text. Particles never appear or vanish in place: they come out of another shape or grow from nothing as they fly
-// in from past the edges, and go into another shape or shrink to nothing as they fly out, at the speed they form
-// at. The one exception is text changing material, particle text into real text and back, at the same positions.
+// One motion for everything: the old shape bursts, the new one forms, then settles. Particles never appear or vanish
+// in place; they grow in from past the edges and shrink out past them.
 const FORM: Arrive = { type: 'arrive', speed: 1000, brake: 1500, curve: 3, stagger: 0.4, eps: 0.8, fade: 0.6 };
-const BURST: Behavior = { type: 'explode', speed: 240, spread: 0.85, drag: 2.6 };
+// Bursting particles all ease to the size text is made of, so the cloud between two shapes is one even grain.
+const BURST: Behavior = { type: 'explode', speed: 240, spread: 0.85, drag: 2.6, size: TEXT_DOT, fade: 0.25 };
 const BURST_MS = 450;
 const LEAVE: Behavior = { type: 'leave', speed: FORM.speed, brake: FORM.brake };
 /** An image settling into an even stipple; particles still on their way in finish at the speed they form at. */
