@@ -118,8 +118,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u, @builtin(local_invocation_ind
 
 // Where the particle's target is `t` seconds into the frame, and how it looks there.
 fn place_target(particle: ptr<function, Particle>, matched: Target, figure: Figure, t: f32) {
-  let here = project(figure, matched.local.xyz, t);
-  let next = project(figure, matched.local.xyz, t + F.dt);
+  let here = project(figure, matched.local.xyz, matched.spread, t);
+  let next = project(figure, matched.local.xyz, matched.spread, t + F.dt);
 
   (*particle).targetPos = here.xy;
   (*particle).targetVel = (next.xy - here.xy) / F.dt;

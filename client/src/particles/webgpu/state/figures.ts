@@ -122,7 +122,7 @@ export class FigureRecord {
   private rotation: Mat3 = IDENTITY;
   private spin?: { axis: [number, number, number]; rate: number };
   private driftRate = 0;
-  private driftScale = 1;
+  private drift = 0;
   private camera = 0;
   private fog = 0;
 
@@ -170,7 +170,7 @@ export class FigureRecord {
       this.revision++;
     }
 
-    if (patch.placement) this.driftScale = 1;
+    if (patch.placement) this.drift = 0;
   }
 
   /** Moves time forward by `dt` seconds: spin and outward drift. */
@@ -178,9 +178,7 @@ export class FigureRecord {
     if (this.spin && this.spin.rate !== 0) {
       this.rotation = multiply(axisRotation(this.spin.axis, this.spin.rate * dt), this.rotation);
     }
-    if (this.driftRate !== 0) {
-      this.driftScale *= Math.exp(this.driftRate * dt);
-    }
+    this.drift += this.driftRate * dt;
   }
 
   /** Where the local frame sits in the view, for the shader. */
@@ -221,11 +219,12 @@ export class FigureRecord {
       spin: this.spin ? [...this.spin.axis, this.spin.rate] : [0, 0, 1, 0],
       color: this.color,
       center,
-      scale: scale * this.driftScale,
+      scale,
       camera: this.camera,
       sizeScale: 1,
       fog: this.fog,
       colorMap: this.hasColorMap ? 1 : 0,
+      drift: this.drift,
     };
   }
 

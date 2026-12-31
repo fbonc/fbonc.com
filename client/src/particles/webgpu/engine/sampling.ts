@@ -64,7 +64,7 @@ function random(seed: number): () => number {
   };
 }
 
-type Sample = { x: number; y: number; z: number; color: number; size: number };
+type Sample = { x: number; y: number; z: number; color: number; size: number; spread: number };
 
 /** n points distributed as the density: stratified inverse-CDF lookup, jittered within each cell. */
 function sampleMap(record: FigureRecord, n: number, rand: () => number): Sample[] {
@@ -73,10 +73,17 @@ function sampleMap(record: FigureRecord, n: number, rand: () => number): Sample[
   const cdf = new Float64Array(density.length);
 
   let total = 0;
+  let densest = 0;
+  let sparsest = Infinity;
   for (let i = 0; i < density.length; i++) {
     total += density[i];
     cdf[i] = total;
+    if (density[i] > 0) {
+      densest = Math.max(densest, density[i]);
+      sparsest = Math.min(sparsest, density[i]);
+    }
   }
+  const range = Math.max(densest - sparsest, 1e-6);
 
   const [hx, hy] = record.halfSize;
   const samples: Sample[] = [];
@@ -103,6 +110,7 @@ function sampleMap(record: FigureRecord, n: number, rand: () => number): Sample[
       z: 0,
       color,
       size: look.size,
+      spread: (densest - density[cell]) / range,
     });
   }
 
@@ -128,6 +136,7 @@ function samplePoints(record: FigureRecord, n: number, rand: () => number): Samp
       z: points[p * 3 + 2] + (rand() - 0.5) * jitter,
       color: 0,
       size: record.size,
+      spread: 1,
     });
   }
 
@@ -165,12 +174,13 @@ export function sampleTargets(record: FigureRecord, n: number, view: View, curve
 
   for (let rank = 0; rank < n; rank++) {
     // A figure with no mass still gives every member a target: the center.
-    const s = samples.length ? samples[ranked[rank % samples.length] % 4194304] : { x: 0, y: 0, z: 0, color: 0, size: record.size };
+    const s = samples.length ? samples[ranked[rank % samples.length] % 4194304] : { x: 0, y: 0, z: 0, color: 0, size: record.size, spread: 1 };
     wgsl.writeTarget(dst, rank * wgsl.TARGET.size, {
       local: [s.x, s.y, s.z, -1],
       color: s.color,
       size: s.size,
       order: orderOf(s, record.halfSize, order, rand),
+      spread: s.spread,
     });
   }
 

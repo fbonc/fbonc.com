@@ -33,7 +33,7 @@ struct Target {
   color: u32,          // sRGB unorm8x4, used when the figure has a color map
   size: f32,           // CSS px diameter at depth scale 1
   order: f32,          // 0–1, the target's place along the matching curve
-  _pad: u32,
+  spread: f32,         // 0 where the figure's map is densest, 1 where it's sparsest: how fast it drifts out
 }
 
 // Where a figure's local frame sits in the view. Flat figures have z = 0 and no camera.
@@ -49,7 +49,7 @@ struct Figure {
   sizeScale: f32,
   fog: f32,            // points farther than the origin dim by depthScale^fog
   colorMap: u32,       // 1: each target carries its own color
-  _pad: u32,
+  drift: f32,          // log of how far the figure has drifted out where it's sparsest
 }
 
 // Rows in the troupe table. Matches TROUPE_COUNT in state/troupeTable.ts.
@@ -93,9 +93,14 @@ fn rotate_about(v: vec3f, axis: vec3f, angle: f32) -> vec3f {
   return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
 }
 
-// Where a local point lands in the view `t` seconds into the frame: xy in viewport px, z its depth scale.
-fn project(f: Figure, local: vec3f, t: f32) -> vec3f {
+// How fast the densest part of a figure drifts out, as a share of the sparsest: almost still.
+const DENSE_DRIFT: f32 = 0.08;
+
+// Where a local point lands in the view `t` seconds into the frame: xy in viewport px, z its depth scale. A
+// drifting figure spreads out from its origin, each point at the rate its `spread` sets.
+fn project(f: Figure, local: vec3f, spread: f32, t: f32) -> vec3f {
   var p = vec3f(dot(f.r0.xyz, local), dot(f.r1.xyz, local), dot(f.r2.xyz, local));
+  p = vec3f(p.xy * exp(f.drift * mix(DENSE_DRIFT, 1.0, spread)), p.z);
   if (f.spin.w != 0.0) {
     p = rotate_about(p, f.spin.xyz, f.spin.w * t);
   }

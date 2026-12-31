@@ -94,6 +94,7 @@ export type Target = {
   color: number;
   size: number;
   order: number;
+  spread: number;
 };
 
 export const TARGET = {
@@ -103,6 +104,7 @@ export const TARGET = {
     color: 16,
     size: 20,
     order: 24,
+    spread: 28,
   },
 } as const;
 
@@ -114,6 +116,7 @@ export function writeTarget(view: DataView, byteOffset: number, values: Target):
   view.setUint32(byteOffset + 16, values.color, true);
   view.setFloat32(byteOffset + 20, values.size, true);
   view.setFloat32(byteOffset + 24, values.order, true);
+  view.setFloat32(byteOffset + 28, values.spread, true);
 }
 
 export type Figure = {
@@ -128,6 +131,7 @@ export type Figure = {
   sizeScale: number;
   fog: number;
   colorMap: number;
+  drift: number;
 };
 
 export const FIGURE = {
@@ -144,6 +148,7 @@ export const FIGURE = {
     sizeScale: 96,
     fog: 100,
     colorMap: 104,
+    drift: 108,
   },
 } as const;
 
@@ -175,6 +180,7 @@ export function writeFigure(view: DataView, byteOffset: number, values: Figure):
   view.setFloat32(byteOffset + 96, values.sizeScale, true);
   view.setFloat32(byteOffset + 100, values.fog, true);
   view.setUint32(byteOffset + 104, values.colorMap, true);
+  view.setFloat32(byteOffset + 108, values.drift, true);
 }
 
 export type Frame = {
