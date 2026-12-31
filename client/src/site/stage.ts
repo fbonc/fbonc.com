@@ -2,7 +2,7 @@ import type { Arrive, Behavior, MapFigureSource, ParticleEngine, ViewportPlaceme
 import { Director, DomAdapter, type LoadedComposition, type Track } from '../particles/director';
 import { createWebGPUEngine } from '../particles/webgpu';
 import { GALLERY } from './config';
-import { FORM, SETTLE, STAGE_BUDGET, galleryTransform, imageCount, regionPlacement, visibleArea, type Rect } from './gallery';
+import { FORM, SETTLE, STAGE_BUDGET, galleryTransform, imageColor, imageCount, regionPlacement, visibleArea, type Rect } from './gallery';
 import type { Project } from './content/projects';
 import { SHAPE_TILT, shapePoints } from './shapes';
 import type { Theme } from './themes';
@@ -106,7 +106,7 @@ export class Stage {
     this.director = new Director(engine, this.dom, {
       maxParticles: MAX_PARTICLES,
       reducedMotion: opts.reducedMotion,
-      compositionSource: (c) => c.source(this.theme.particles.tone, this.theme.particles.mass, () => this.galleryPlacement(c)),
+      compositionSource: (c) => c.source(this.theme.particles.tone, imageColor(this.theme, c.composition), () => this.galleryPlacement(c)),
     });
 
     this.dom.onView((v) => {
@@ -397,8 +397,8 @@ export class Stage {
   setTheme(theme: Theme): void {
     this.theme = theme;
 
-    for (const { figure } of this.director.figures('stage', 'gallery')) {
-      this.engine.updateFigure(figure, { color: theme.particles.mass });
+    for (const { figure, composition } of this.director.figures('stage', 'gallery')) {
+      this.engine.updateFigure(figure, { color: composition ? imageColor(theme, composition.composition) : theme.particles.mass });
     }
     const object = this.projectSlug && this.director.figure('stage', `object:${this.projectSlug}`);
     if (object) this.engine.updateFigure(object, { color: theme.particles.ink });

@@ -20,6 +20,8 @@ export type Composition = {
   dot?: number;
   /** Spacing between dots where the map is full, as a fraction of their diameter; under 1 they overlap into a mass. */
   overlap?: number;
+  /** How strongly the image takes the theme's color, 0 to 1; below 1 it's mixed toward the page, lighter than the text. */
+  strength?: number;
   bindings?: (Binding | { from: 'color'; to: 'color' })[];
   hold?: { scaleRatePerSec: number };
   /** Credit for the image, shown with it. */

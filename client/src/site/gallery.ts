@@ -1,5 +1,6 @@
-import type { Arrive, Behavior, ViewportPlacement } from '../particles/core';
+import type { Arrive, Behavior, Color, ViewportPlacement } from '../particles/core';
 import type { Composition } from '../particles/director';
+import type { Theme } from './themes';
 
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Transform = ViewportPlacement['transform'];
@@ -72,3 +73,16 @@ export const FORM: Arrive = { type: 'arrive', speed: 1000, brake: 1500, curve: 3
 /** An image settling into an even stipple; particles still on their way in finish at the speed they form at. */
 export const SETTLE: Behavior = { type: 'relax', speed: FORM.speed, brake: FORM.brake };
 
+/** The theme's image color, mixed toward the page by the composition's strength. */
+export function imageColor(theme: Theme, c: Pick<Composition, 'strength'>): Color {
+  const strength = Math.min(1, Math.max(0, c.strength ?? 1));
+  const mass = theme.particles.mass;
+  const bg = hexColor(theme.colors.bg);
+
+  return [0, 1, 2].map((i) => bg[i] + (mass[i] - bg[i]) * strength).concat(mass[3]) as Color;
+}
+
+function hexColor(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
