@@ -8,7 +8,7 @@ import { PROJECTS } from './content/projects';
 import { WRITINGS } from './content/writings';
 import { fallbackGallery, fallbackObject } from './fallback';
 import { Stage } from './stage';
-import { THEMES, type Theme, type ThemeName } from './themes';
+import { THEMES, applyTheme, type Theme, type ThemeName } from './themes';
 import { articleHtml, homeRail, workRail, writingsRail } from './views';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -30,13 +30,6 @@ let themeName: ThemeName = THEME;
 {
   const requested = new URLSearchParams(location.search).get('theme');
   if (requested && requested in THEMES) themeName = requested as ThemeName;
-}
-
-function applyTheme(theme: Theme): void {
-  const style = document.documentElement.style;
-  for (const [key, value] of Object.entries(theme.colors)) style.setProperty(`--${key}`, value);
-  style.setProperty('--font-text', theme.fonts.text);
-  style.setProperty('--font-mono', theme.fonts.mono);
 }
 
 applyTheme(THEMES[themeName]);

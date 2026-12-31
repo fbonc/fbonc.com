@@ -159,3 +159,10 @@ export const THEMES = {
 } satisfies Record<string, Theme>;
 
 export type ThemeName = keyof typeof THEMES;
+
+export function applyTheme(theme: Theme): void {
+  const style = document.documentElement.style;
+  for (const [key, value] of Object.entries(theme.colors)) style.setProperty(`--${key}`, value);
+  style.setProperty('--font-text', theme.fonts.text);
+  style.setProperty('--font-mono', theme.fonts.mono);
+}
