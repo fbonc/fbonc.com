@@ -81,22 +81,6 @@ function settledField(theme: Theme): Behavior {
   };
 }
 
-function dustField(theme: Theme): Behavior {
-  return {
-    type: 'oscillate',
-    frequency: 0.3,
-    spread: 0.1,
-    coupling: 3.5,
-    lag: 1.0,
-    patchiness: 0.5,
-    machine: 0,
-    speed: 9,
-    pulse: 0.55,
-    color: theme.particles.dust,
-    size: 1.5,
-  };
-}
-
 function withAlpha([r, g, b]: readonly number[], a: number): [number, number, number, number] {
   return [r, g, b, a];
 }
@@ -146,7 +130,6 @@ export type StageOptions = {
   onCaption: (c: LoadedComposition | undefined) => void;
 };
 
-/** The particles: one director with a track for the background field, one for the stage, and one for the entry. */
 export class Stage {
   readonly dom = new DomAdapter();
 
@@ -208,31 +191,15 @@ export class Stage {
 
   // ----- Setup -----
 
-  /**
-   * Creates the dust field now and starts loading the gallery and project objects. Views asked for before
-   * those load wait for them.
-   */
-  async load(projects: Project[], dustCount: number): Promise<void> {
+  /** Starts loading the gallery and project objects. Views asked for before those load wait for them. */
+  load(projects: Project[]): void {
     for (const p of projects) this.projects.set(p.slug, p);
-    await this.director.track(this.dustTrack(dustCount));
     this.ready = this.director.track(this.stageTrack(projects));
   }
 
   /** Runs once the stage track has loaded; calls made meanwhile run in order. */
   private whenReady(fn: () => void): void {
     void this.ready.then(fn);
-  }
-
-  private dustTrack(count: number): Track {
-    return {
-      name: 'dust',
-      budget: count,
-      initial: 'idle',
-      states: {
-        idle: { on: { 'custom:fill': (e) => ({ goto: 'field', actions: [{ size: count, from: e.data === 'entry' ? ['entry'] : [] }] }) } },
-        field: { enter: [{ behavior: dustField(this.theme), blendMs: 1200 }] },
-      },
-    };
   }
 
   private stageTrack(projects: Project[]): Track {
@@ -252,9 +219,8 @@ export class Stage {
       };
     }
 
-    // New members come from what's leaving the screen: the page, the entry field, then the dust; the rest enter
-    // from offscreen.
-    const from = ['page', 'entry', 'dust'];
+    // New members come from what's leaving the screen, the page or the entry field; the rest enter from offscreen.
+    const from = ['page', 'entry'];
     const toGallery = { 'custom:gallery': () => this.change('galleryIn') };
     const toObject = {
       'custom:object': (e: { data?: unknown }) => {
@@ -452,19 +418,16 @@ export class Stage {
 
   /**
    * The site forms out of the entry field: `formText` lays out the page, whose words take their particles first;
-   * then the first image and the dust take theirs, and the rest dissolve.
+   * then the first image takes its, and the rest leave.
    */
   async finishEntry(formText: () => Promise<void>): Promise<void> {
     await this.ready;
     await formText();
     this.director.send('gallery');
-    this.director.send('fill', 'entry');
     this.director.remove('entry', LEAVE);
   }
 
-  /** Without an entry: the dust fades in where it is, then the first image forms. */
-  fill(): void {
-    this.director.send('fill');
+  begin(): void {
     this.start();
   }
 
@@ -478,9 +441,6 @@ export class Stage {
     }
     const object = this.projectSlug && this.director.figure('stage', `object:${this.projectSlug}`);
     if (object) this.engine.updateFigure(object, { color: theme.particles.ink });
-
-    const dust = this.director.troupeOf('dust');
-    if (dust && this.director.stateOf('dust') === 'field') this.engine.setBehavior(dust, dustField(theme), 600);
 
     const entry = this.director.troupeOf('entry');
     if (entry) {

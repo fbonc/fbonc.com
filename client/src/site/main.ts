@@ -382,13 +382,12 @@ async function start(): Promise<void> {
   });
   document.documentElement.classList.toggle('has-particles', !!stage);
 
-  const loading = stage?.load(PROJECTS, Math.round(Math.min(18_000, Math.max(4_000, area / 110))));
+  stage?.load(PROJECTS);
 
   if (stage && wantsEntry && !reducedMotion) {
     entry.hidden = false;
     entry.focus();
     await stage.startEntry(Math.round(Math.min(110_000, Math.max(30_000, area / 13))));
-    await loading;
     await waitForEntry();
 
     // The field falls into step for a moment, then the site forms out of it.
@@ -401,8 +400,7 @@ async function start(): Promise<void> {
     return;
   }
 
-  await loading;
-  stage?.fill();
+  stage?.begin();
   await show(route);
 }
 
