@@ -1,3 +1,4 @@
+import gallery from '../../public/compositions/index.json';
 import type { ThemeName } from './themes';
 
 /** `?theme=<name>` overrides it per visit. */
@@ -18,5 +19,5 @@ export const PERSON = {
   ],
 };
 
-/** Folders under public/compositions/. */
-export const GALLERY = ['adam', 'blackhole', 'wave', 'saturn', 'horse'];
+/** Folders under public/compositions/, in order; the editor keeps this list. */
+export const GALLERY: string[] = gallery.gallery;
