@@ -9,15 +9,16 @@
     "light": "fallback.png"
   },
   "transform": {
-    "x": 0.66,
-    "y": 0.44,
-    "scale": 1.75,
+    "x": 0.736134463362724,
+    "y": 0.41077330519021504,
+    "scale": 1.472051302017119,
     "rotation": -0.2,
     "fit": "contain"
   },
   "count": 42000,
-  "dot": 8,
-  "overlap": 0.62,
+  "dot": 6,
+  "overlap": 0.34,
+  "strength": 1,
   "bindings": [
     {
       "from": "density",
@@ -25,30 +26,51 @@
       "curve": [
         [
           0,
-          2.24
+          1.6800000000000002
         ],
         [
           0.5,
-          4.96
+          3.7199999999999998
         ],
         [
           1,
-          8
+          6
         ]
       ]
     }
   ],
   "hold": {
-    "scaleRatePerSec": 0.003
+    "scaleRatePerSec": 0.01
   },
   "source": {
     "title": "A black hole",
     "author": "rendered for this site",
-    "year": "2026",
-    "url": "",
-    "license": ""
+    "year": "2026"
   },
   "editor": {
-    "script": "scratch/bake/blackhole.py"
+    "tool": "editor",
+    "image": "base.png",
+    "pipeline": {
+      "crop": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "resolution": 1600,
+      "source": "brightness",
+      "blur": 0,
+      "levels": {
+        "black": 0,
+        "white": 1,
+        "gamma": 1
+      },
+      "solid": 0,
+      "edge": {
+        "width": 0,
+        "roughness": 0.5
+      },
+      "tone": 1
+    }
   }
 }
