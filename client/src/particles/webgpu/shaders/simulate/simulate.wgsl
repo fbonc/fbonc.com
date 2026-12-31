@@ -56,7 +56,6 @@ const NOT_ALIVE: u32 = 0xffffffffu;
 // Case ids match `BEHAVIOR_IDS` in state/troupeTable.ts.
 fn dispatch(behavior: u32, particle: Particle, ctx: Ctx, troupeIndex: u32) -> Out {
   switch behavior {
-    case 0u: { return drift(particle, ctx, drift_params(troupeIndex)); }
     case 1u: { return leave(particle, ctx, leave_params(troupeIndex)); }
     case 2u: { return arrive(particle, ctx, arrive_params(troupeIndex)); }
     case 3u: { return relax(particle, ctx, relax_params(troupeIndex)); }
@@ -69,7 +68,6 @@ fn dispatch(behavior: u32, particle: Particle, ctx: Ctx, troupeIndex: u32) -> Ou
 // Where a new particle starts, by its troupe's behavior.
 fn dispatch_enter(behavior: u32, particle: Particle, ctx: Ctx, troupeIndex: u32, r: vec2f) -> vec2f {
   switch behavior {
-    case 0u: { return drift_enter(particle, ctx, drift_params(troupeIndex), r); }
     case 1u: { return leave_enter(particle, ctx, leave_params(troupeIndex), r); }
     case 2u: { return arrive_enter(particle, ctx, arrive_params(troupeIndex), r); }
     case 3u: { return relax_enter(particle, ctx, relax_params(troupeIndex), r); }

@@ -1,19 +1,8 @@
 import type { Color, Vec2 } from './primitives';
 
-export type Behavior = Drift | Leave | Arrive | Relax | Explode | Oscillate;
+export type Behavior = Leave | Arrive | Relax | Explode | Oscillate;
 
 // ----- Behaviors -----
-
-/** Curl-noise flow, kept inside the view and its offscreen band. */
-export type Drift = {
-  type: 'drift';
-  speed?: number;   // px/s
-  scale?: number;   // noise units per px
-  evolve?: number;  // noise drift per second
-  k?: number;       // how tightly velocity tracks the flow; low values clump
-  color?: Color;    // omitted: particles keep theirs
-  size?: number;    // CSS px diameter; omitted: particles keep theirs
-};
 
 /** Out through the nearest edge. */
 export type Leave = {
@@ -89,7 +78,6 @@ type Params<T extends Behavior['type']> = Omit<Extract<Behavior, { type: T }>, '
 type Optional = 'color' | 'size' | 'center';
 
 export const BEHAVIOR_DEFAULTS = {
-  drift: { speed: 24, scale: 0.0025, evolve: 0.04, k: 4 },
   leave: { speed: 1000, brake: 1500 },
   arrive: { speed: 900, brake: 1800, overshoot: 0, curve: 2.5, stagger: 0, swirl: 0, wander: 0, eps: 1.5, vMin: 12, appear: 0, fade: 0 },
   relax: { speed: 240, brake: 900, opacity: 1, eps: 1.2 },

@@ -55,7 +55,7 @@ The director never touches particles. It works with three nouns:
 
 - **Troupe:** a claim on part of the pool, e.g. "the gallery's particles". An opaque handle.
 - **Figure:** a place particles can go: a density map plus channel maps. An opaque handle.
-- **Behavior:** a way particles move. A name from the contract's fixed vocabulary, e.g. `'drift'`, with typed params.
+- **Behavior:** a way particles move. A name from the contract's fixed vocabulary, e.g. `'arrive'`, with typed params.
 
 Every method creates one of these, tells a troupe what to do with them, or moves time and information across the boundary. Because no buffer, index or GPU type crosses this line, the backend can be swapped.
 
@@ -91,11 +91,10 @@ type AssignOptions = {
 };
 
 // The behavior vocabulary: every backend implements all of these. One value says how particles move and
-// how they look while they do, e.g. { type: 'drift', speed: 40 }; an omitted color or size means particles
+// how they look while they do, e.g. { type: 'leave', speed: 900 }; an omitted color or size means particles
 // keep theirs. The blend time is not part of it: it belongs to the switch, not to the motion.
-type Behavior = Drift | Leave | Explode | Arrive /* | … */;
+type Behavior = Leave | Explode | Arrive /* | … */;
 
-type Drift = { type: 'drift'; speed?: number; scale?: number; evolve?: number; k?: number; color?: Color; size?: number };
 type Leave = { type: 'leave'; speed?: number };
 type Explode = { type: 'explode' /* … */ };
 type Arrive = { type: 'arrive' /* … */ };
@@ -114,7 +113,7 @@ type Arrive = { type: 'arrive' /* … */ };
 | `recruit` | Add n members taken from other troupes in order; the rest are new particles, entering from offscreen where the troupe's behavior places them | Membership. A burst from a click needs particles and no figure |
 | `release` | n members (default all) leave by an exit behavior; their slots become free once they're out of view | Membership. Shrinks a troupe or ends a handoff; the troupe stays reusable. Takes a behavior because leaving particles have no troupe whose behavior could move them |
 | `assign` | Give every member one target sampled from a figure, matched by curve order | Targets. The one expensive operation; it changes neither membership nor motion |
-| `setBehavior` | Change how the troupe moves | Motion. `explode` and `drift` ignore targets; `arrive` and `relax` use them |
+| `setBehavior` | Change how the troupe moves | Motion. `explode`, `leave` and `oscillate` ignore targets; `arrive` and `relax` use them |
 | `on` | Subscribe to `arrived` / `converged` / `timeout` / device events | The only route for information back to the director, which keeps it GPU-blind |
 
 **Cut from the earlier draft**
@@ -124,7 +123,7 @@ type Arrive = { type: 'arrive' /* … */ };
 - `registerFilter`, the filter chain and the tone curve: image processing is authoring, so it belongs to the editor. The engine takes final maps; see Figure and parameter types.
 - The count argument on `release`: restored once membership became its own concern.
 - `registerBehavior`, behavior handles and behaviors as WGSL plugins: nothing injects shader code at runtime, so behaviors are a vocabulary in the contract that every backend implements. The host names a behavior and passes typed params; it never sees WGSL. Live WGSL editing, if ever needed, is a backend feature.
-- `setAmbient` and the ambient population: unowned particles are free slots, neither simulated nor drawn. Drifting background particles are an ordinary troupe running `drift`.
+- `setAmbient` and the ambient population: unowned particles are free slots, neither simulated nor drawn. Background particles are an ordinary troupe running a behavior without targets, such as `oscillate`.
 - Spawn origins (rect, disc, figure): particles never visibly appear, and where a new particle starts belongs to how it moves, so each behavior places its own new particles. Entering one way and settling into another is a troupe changing behavior over time, or newcomers recruited through a second troupe.
 
 **Also cut:** `impulse`. A kick is now a behavior (`explode`) that applies its Δv on its first substep, so kicks are as open-ended as any other behavior, and the contract loses a method and a closed enum.
@@ -221,14 +220,14 @@ The overshoot parameter o ∈ \[0, 1\] caps the braking force for particles arri
   - `swirl`: a tangential push around the target, so particles spiral in.
   - `wander`: noise that fades as the particle nears its target, so the flight looks organic and the landing stays clean.
   - `stagger`: delays each particle's start. Targets are matched in curve order, so a particle's target index says where it sits along the figure; delaying by it sweeps the figure in as if drawn, nearly for free. Delaying by distance instead sends a wave out from the centre.
-  - `color` and `size`, as in drift.
+  - `color` and `size`, as in every behavior.
 - **Other target-aware behaviors**, when params aren't enough: `orbit` around the target, a flow that follows curl noise while pulled toward its target, `relax` for stipples. Each is one more file in `shaders/behaviors/`. The braking envelope lives in a shared helper, `seek_target()` in `shaders/lib/`, so every target-aware behavior lands cleanly and adds only its own character on top.
-- **Sequencing.** `setBehavior` with `blendMs` chains them: `explode`, then a slow `drift`, then `arrive`; or a loose arrive that switches to a tight one near the end. Switch blending keeps every handoff smooth.
+- **Sequencing.** `setBehavior` with `blendMs` chains them: `explode`, then a slow `oscillate`, then `arrive`; or a loose arrive that switches to a tight one near the end. Switch blending keeps every handoff smooth.
 
 **Changing the motion during the flight.** A behavior runs every step with the particle's full state, so arrive can move a particle differently early, mid-flight and near landing. What it needs is each particle's progress: distance alone doesn't say whether a particle is early or late in its flight, since every particle starts at a different distance. So the match step also records the distance at the moment of matching in the particle's target entry, and the behavior computes `progress = 1 − d / startDistance`, from 0 at the start to 1 at landing, per particle. Time since the switch (`ctx.sinceSwitch`) and the place along the figure (`order`) are there too.
 
 - **Params shaped by progress** (first). A style param gets a shape over the flight instead of one value: `wander` peaks mid-flight and is zero at landing, so the flight is loose and the landing precise; `swirl` is strong early and straightens out near the target; speed ramps up, cruises, then hands over to braking. In the shader each term is scaled by a small curve of progress, e.g. `sin(π · progress)` for a mid-flight peak, set from params like `wander: 0.4, wanderPeak: 0.5`.
-- **A behavior inside arrive** (later). `arrive({ via: { type: 'drift', speed: 60 }, handoff: 0.7 })` moves like drift for the first 70% of the flight, then blends into the landing, so any non-target behavior becomes an en-route style without a new target-aware behavior for each. WGSL forbids recursion, so arrive can't call `dispatch` (which calls arrive); it needs a second, smaller switch over the behaviors that don't use targets. The nested behavior's params share the row's 64 floats.
+- **A behavior inside arrive** (later). `arrive({ via: { type: 'oscillate', speed: 60 }, handoff: 0.7 })` moves like oscillate for the first 70% of the flight, then blends into the landing, so any non-target behavior becomes an en-route style without a new target-aware behavior for each. WGSL forbids recursion, so arrive can't call `dispatch` (which calls arrive); it needs a second, smaller switch over the behaviors that don't use targets. The nested behavior's params share the row's 64 floats.
 
 This differs from sequencing with `setBehavior`, which switches a whole troupe at once, on a CPU timer. Progress-based control changes each particle's motion at its own point in its flight, so a particle that started close lands while a far one is still mid-flight.
 
@@ -240,7 +239,7 @@ This differs from sequencing with `setBehavior`, which switches a whole troupe a
 
 **Behaviors**
 
-The vocabulary is part of the contract: core declares each behavior's name and params, and every backend implements all of them. Its defaults are part of what it means, so they live in core too (`BEHAVIOR_DEFAULTS`, the one value core holds besides types); color and size have none, since left out they mean keep. Adding a behavior is a type and its defaults in core, a WGSL file, a dispatch case and a dispatch id in `state/troupeTable.ts`; the compiler checks that the defaults cover every param but the look, that every behavior has an id, and that its WGSL params struct has the same fields as its core type. Appearance is a behavior's output like acceleration: it may set a fixed color and size from its params, compute them from position, speed or time, or leave them alone. Besides the vocabulary, the engine has a fallback, −k·v, for a troupe with no behavior set. Every behavior also places its own new particles, through an `enter` function: drift and leave anywhere around the view, arrive (later) past the edge nearest each target.
+The vocabulary is part of the contract: core declares each behavior's name and params, and every backend implements all of them. Its defaults are part of what it means, so they live in core too (`BEHAVIOR_DEFAULTS`, the one value core holds besides types); color and size have none, since left out they mean keep. Adding a behavior is a type and its defaults in core, a WGSL file, a dispatch case and a dispatch id in `state/troupeTable.ts`; the compiler checks that the defaults cover every param but the look, that every behavior has an id, and that its WGSL params struct has the same fields as its core type. Appearance is a behavior's output like acceleration: it may set a fixed color and size from its params, compute them from position, speed or time, or leave them alone. Besides the vocabulary, the engine has a fallback, −k·v, for a troupe with no behavior set. Every behavior also places its own new particles, through an `enter` function: leave and oscillate anywhere around the view, arrive (later) past the edge nearest each target.
 
 | Behavior | Acceleration | Typical use |
 | --- | --- | --- |
@@ -248,7 +247,6 @@ The vocabulary is part of the contract: core declares each behavior's name and p
 | `drag` | −k·v | Bringing particles to rest without a target |
 | `explode` | On its first step, returns a kick (radial, directional or random Δv); then −k·v. Color and size come from its params | Explosions; a one-frame explode before relax gives knock-back on a held stipple |
 | `attract` | Toward a point with falloff, plus drag | Implosion |
-| `drift` | Curl noise field plus drag, kept inside the view and its offscreen band | Background particles |
 | `leave` | Toward the nearest edge and out; keeps appearance | The default exit |
 | `relax` | Soft `arrive` toward the particle's live Voronoi centroid, plus short-range separation for particles that lost their cell | Held stipples |
 | `oscillate` | Kuramoto oscillators: each particle pulses at its own rate, and its phase is pulled toward the neighbourhood's mean phase, read from a phase field that a pass averages into a grid each frame. A machine current pins phases to one fast clock where it runs, and those particles slide all one way. The pulse sets size and brightness; the motion is a gentle flow | The entry field |
@@ -447,7 +445,7 @@ type Action =
 3. **Routing.** Engine events go to the track that owns the troupe. DOM and custom events go to every track whose current state lists that trigger. Events nothing listens for are dropped.
 4. **Handlers.** A handler returns a target state name, or `{ goto, actions }`. Its actions run after `exit` and before the target's `enter`. Without `goto`, its actions run in place. A handler that throws is logged, and the track stays in its state.
 5. **Layout changes.** On `layoutChanged` for a bound element, the director re-samples every `text` figure built from it. If the troupe's last `assign` used that figure, it re-assigns with the same options, rematching from live positions.
-6. **Reduced motion.** With `prefers-reduced-motion`, a `behavior` action whose behavior is `explode`, `attract` or `drift` is skipped, and `arrive` runs with a very short blend so formations snap into place over a crossfade.
+6. **Reduced motion.** With `prefers-reduced-motion`, a `behavior` action whose behavior is `explode` or `attract` is skipped, `oscillate` slows, and `arrive` runs with a very short blend so formations snap into place over a crossfade.
 
 **Example: the stipple gallery**
 
@@ -616,7 +614,7 @@ These apply to every troupe, and none of them changes the contract.
 
 | Situation | Policy |
 | --- | --- |
-| Unclaimed particles | There are none: a slot is free or holds a troupe member. A page that wants drifting background particles gives them a troupe running `drift`, and other tracks recruit from it before spawning |
+| Unclaimed particles | There are none: a slot is free or holds a troupe member. A page that wants background particles gives them a troupe running `oscillate`, as the entry field does, and other tracks recruit from it before spawning |
 | `prefers-reduced-motion` | The director skips phase lists. Formations appear by crossfading in place with zero velocity, and handoffs happen immediately |
 | Tab hidden | `frame` stops with requestAnimationFrame. On return, the timestep accumulator resets, so no substeps pile up |
 | GPU device lost | The engine re-requests the device, rebuilds buffers and pipelines, and re-creates figures from the sources it kept. On `deviceRestored`, the director replays each troupe's current size, last assignment and behavior; particles spawn back. No snapshots |
@@ -627,7 +625,7 @@ These apply to every troupe, and none of them changes the contract.
 
 Every struct the CPU writes into a GPU buffer is defined once, in WGSL. `client/scripts/genLayouts.ts` reads those structs and writes `webgpu/shaders/layouts.ts`, so the TypeScript side never restates a stride or an offset.
 
-- **What it covers.** The structs listed in the script (`Motion`, `Look`, `Ctrl`, `Troupe`, `Frame`, `Op`, `View`) and the params struct of every file in `shaders/behaviors/` (`drift.wgsl` → `DriftParams`). Adding a behavior needs no change to the script.
+- **What it covers.** The structs listed in the script (`Motion`, `Look`, `Ctrl`, `Troupe`, `Frame`, `Op`, `View`) and the params struct of every file in `shaders/behaviors/` (`leave.wgsl` → `LeaveParams`). Adding a behavior needs no change to the script.
 - **What it writes.** For each struct: a type with its fields, a constant with its size and field offsets (`TROUPE.size`, `TROUPE.offsets.params`), and a write function that sets each field at its offset in a `DataView` (`writeFrame(dst, at, { time, dt, …, view })`). A missing or misspelled field is a type error, and adding a field to a WGSL struct breaks every write that doesn't set it. It also writes `writeParams`, each behavior's params writer by name.
 - **What it leaves alone.** Array fields (the troupe's params block) get an offset but no write; whoever owns the array writes into it. Packed fields stay plain `u32`; packing four 8-bit color channels into one stays manual. Field names starting with `_` are padding and are skipped.
 - **Parsing.** It uses `wgsl_reflect` (a dev dependency with no dependencies of its own) for the parsing and the layout rules: each type's alignment and size, struct sizes rounded up to their largest alignment, array strides. The script hands it only the struct declarations, since the parser evaluates whole modules and rejects some valid constants. Reading the generated offsets is the way to check the rules against your own understanding.

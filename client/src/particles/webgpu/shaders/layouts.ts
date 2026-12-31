@@ -437,39 +437,6 @@ export function writeArriveParams(view: DataView, byteOffset: number, values: Ar
   view.setFloat32(byteOffset + 64, values.size, true);
 }
 
-export type DriftParams = {
-  speed: number;
-  scale: number;
-  evolve: number;
-  k: number;
-  color: readonly [number, number, number, number];
-  size: number;
-};
-
-export const DRIFT_PARAMS = {
-  size: 48,
-  offsets: {
-    speed: 0,
-    scale: 4,
-    evolve: 8,
-    k: 12,
-    color: 16,
-    size: 32,
-  },
-} as const;
-
-export function writeDriftParams(view: DataView, byteOffset: number, values: DriftParams): void {
-  view.setFloat32(byteOffset + 0, values.speed, true);
-  view.setFloat32(byteOffset + 4, values.scale, true);
-  view.setFloat32(byteOffset + 8, values.evolve, true);
-  view.setFloat32(byteOffset + 12, values.k, true);
-  view.setFloat32(byteOffset + 16, values.color[0], true);
-  view.setFloat32(byteOffset + 20, values.color[1], true);
-  view.setFloat32(byteOffset + 24, values.color[2], true);
-  view.setFloat32(byteOffset + 28, values.color[3], true);
-  view.setFloat32(byteOffset + 32, values.size, true);
-}
-
 export type ExplodeParams = {
   center: readonly [number, number];
   speed: number;
@@ -603,7 +570,6 @@ export function writeRelaxParams(view: DataView, byteOffset: number, values: Rel
 /** Each behavior's params writer, by its file name in shaders/behaviors/. */
 export const writeParams = {
   arrive: writeArriveParams,
-  drift: writeDriftParams,
   explode: writeExplodeParams,
   leave: writeLeaveParams,
   oscillate: writeOscillateParams,

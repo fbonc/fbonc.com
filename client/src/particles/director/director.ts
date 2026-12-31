@@ -278,8 +278,6 @@ export class Director {
     switch (b.type) {
       case 'explode':
         return undefined;
-      case 'drift':
-        return { ...b, speed: (b.speed ?? 24) * 0.2 };
       case 'arrive':
         return { ...b, stagger: 0, swirl: 0, wander: 0 };
       case 'oscillate':

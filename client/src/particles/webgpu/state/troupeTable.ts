@@ -22,14 +22,13 @@ type Type = Behavior['type'];
 type Params<T extends Type> = Omit<Extract<Behavior, { type: T }>, 'type'>;
 
 /** Each behavior's case number in `dispatch` and `dispatch_enter`, shaders/simulate/simulate.wgsl. */
-const BEHAVIOR_IDS: { [T in Type]: number } = { drift: 0, leave: 1, arrive: 2, relax: 3, explode: 4, oscillate: 5 };
+const BEHAVIOR_IDS: { [T in Type]: number } = { leave: 1, arrive: 2, relax: 3, explode: 4, oscillate: 5 };
 
 type Matches<A, B> = [Required<A>] extends [B] ? ([keyof A] extends [keyof B] ? true : never) : never;
 type WgslParams<T extends Type> = Parameters<(typeof wgsl.writeParams)[T]>[2];
 
 // Fails to compile where a behavior's params struct in shaders/behaviors/ and its type in core have different fields.
 const PARAMS_MATCH_CORE: { [T in Type]: Matches<Params<T>, WgslParams<T>> } = {
-  drift: true,
   leave: true,
   arrive: true,
   relax: true,
