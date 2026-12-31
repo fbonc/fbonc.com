@@ -179,7 +179,7 @@ export class Stage {
 
     // New members come from what's leaving the screen, the page or the entry field; the rest enter from offscreen.
     const from = ['page', 'entry'];
-    const toGallery = { 'custom:gallery': () => this.change('galleryIn') };
+    const toGallery = { 'custom:gallery': () => this.change(GALLERY.length ? 'galleryIn' : 'empty') };
     const toObject = {
       'custom:object': (e: { data?: unknown }) => {
         this.projectSlug = String(e.data);
@@ -499,9 +499,9 @@ export class Stage {
     }
   }
 
-  /** Enough dots, packed hexagonally at the composition's spacing, to fill the image's mass. */
+  /** None without an image, such as when the gallery is empty or its next image failed to load: they all leave. */
   private countFor(c: LoadedComposition | undefined): number {
-    if (!c) return 20_000;
+    if (!c) return 0;
     const area = visibleArea(galleryTransform(c.composition.transform), c.aspect, this.opts.region());
 
     return imageCount(c.composition, c.coverage[this.theme.particles.tone], area);
