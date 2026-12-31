@@ -333,12 +333,13 @@ html.has-particles .rail > * {
 .caption {
   position: fixed;
   right: var(--margin);
-  bottom: calc(var(--bottom) * 0.45);
-  max-width: 24rem;
+  bottom: calc(var(--bottom) * 0.2);
+  max-width: min(40rem, 100vw - 2 * var(--margin));
   margin: 0;
+  text-align: right;
   font-size: var(--small);
   font-style: italic;
-  text-align: right;
+  text-wrap: balance;
   color: var(--quiet);
   opacity: 0;
   transition: opacity 500ms var(--ease-out);
@@ -498,8 +499,10 @@ html.has-particles .rail > * {
 
   .caption {
     position: absolute;
+    left: 0;
     right: 0;
     bottom: -2rem;
+    text-align: left;
   }
 
   .article {
