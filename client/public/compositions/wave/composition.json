@@ -9,9 +9,9 @@
     "light": "fallback.png"
   },
   "transform": {
-    "x": 0.52,
-    "y": 0.5,
-    "scale": 1.08,
+    "x": 0.56,
+    "y": 0.58,
+    "scale": 1.0,
     "rotation": 0,
     "fit": "contain"
   },

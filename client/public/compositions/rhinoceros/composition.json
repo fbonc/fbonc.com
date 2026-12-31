@@ -10,8 +10,8 @@
   },
   "transform": {
     "x": 0.5,
-    "y": 0.5,
-    "scale": 1.05,
+    "y": 0.54,
+    "scale": 0.97,
     "rotation": 0,
     "fit": "contain"
   },

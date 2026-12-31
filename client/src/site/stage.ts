@@ -98,7 +98,6 @@ function fitScale(fit: 'contain' | 'cover', w: number, h: number, [hx, hy]: [num
   return fit === 'cover' ? Math.max(w / (2 * hx), h / (2 * hy)) : Math.min(w / (2 * hx), h / (2 * hy));
 }
 
-/** A composition's transform is relative to the stage region; the engine's is relative to the view. */
 function regionPlacement(t: ViewportPlacement['transform'], aspect: number, region: Rect, view: [number, number]): ViewportPlacement {
   const half = halfSize(aspect);
   const [vw, vh] = view;
@@ -115,11 +114,21 @@ function regionPlacement(t: ViewportPlacement['transform'], aspect: number, regi
   };
 }
 
-function displayedArea(c: LoadedComposition, region: Rect): number {
-  const half = halfSize(c.aspect);
-  const px = c.composition.transform.scale * fitScale(c.composition.transform.fit, region.w, region.h, half);
+/** On phones a composition fills the stage box; elsewhere it uses its own transform, which may run past it. */
+function galleryTransform(c: LoadedComposition): ViewportPlacement['transform'] {
+  const t = c.composition.transform;
+  return matchMedia(WIDE).matches ? t : { ...t, x: 0.5, y: 0.5, scale: 1 };
+}
 
-  return 4 * half[0] * half[1] * px * px;
+/** CSS px², ignoring rotation. */
+function visibleArea(c: LoadedComposition, region: Rect): number {
+  const t = galleryTransform(c);
+  const half = halfSize(c.aspect);
+  const px = t.scale * fitScale(t.fit, region.w, region.h, half);
+  const onScreen = (center: number, size: number, view: number) =>
+    Math.max(0, Math.min(center + size / 2, view) - Math.max(center - size / 2, 0));
+
+  return onScreen(region.x + t.x * region.w, 2 * half[0] * px, innerWidth) * onScreen(region.y + t.y * region.h, 2 * half[1] * px, innerHeight);
 }
 
 // ----- Stage -----
@@ -153,8 +162,7 @@ export class Stage {
     this.director = new Director(engine, this.dom, {
       maxParticles: MAX_PARTICLES,
       reducedMotion: opts.reducedMotion,
-      compositionSource: (c) => c.source(this.theme.particles.tone, this.theme.particles.mass, (t) =>
-        regionPlacement(t, c.aspect, this.opts.region(), [innerWidth, innerHeight])),
+      compositionSource: (c) => c.source(this.theme.particles.tone, this.theme.particles.mass, () => this.galleryPlacement(c)),
     });
 
     this.dom.onView((v) => {
@@ -543,7 +551,7 @@ export class Stage {
       const c = next.composition;
       this.engine.updateFigure(next.figure, {
         drift: { scaleRatePerSec: 0 },
-        placement: regionPlacement(c.composition.transform, c.aspect, this.opts.region(), [innerWidth, innerHeight]),
+        placement: this.galleryPlacement(c),
       });
     }
   }
@@ -560,20 +568,20 @@ export class Stage {
   private countFor(c: LoadedComposition | undefined): number {
     if (!c) return 20_000;
     const { dot = 6, overlap = 0.62, count } = c.composition;
-    const filled = c.coverage[this.theme.particles.tone] * displayedArea(c, this.opts.region());
+    const filled = c.coverage[this.theme.particles.tone] * visibleArea(c, this.opts.region());
     const spacing = dot * overlap;
 
     return Math.round(Math.min(count, STAGE_BUDGET, filled / (spacing * spacing * 0.866)));
   }
 
+  private galleryPlacement(c: LoadedComposition): ViewportPlacement {
+    return regionPlacement(galleryTransform(c), c.aspect, this.opts.region(), [innerWidth, innerHeight]);
+  }
+
   /** Placements follow the stage region: on resize, and on scroll where the region scrolls with the page. */
   relayout(): void {
-    const region = this.opts.region();
     for (const { figure, composition } of this.director.figures('stage', 'gallery')) {
-      if (!composition) continue;
-      this.engine.updateFigure(figure, {
-        placement: regionPlacement(composition.composition.transform, composition.aspect, region, [innerWidth, innerHeight]),
-      });
+      if (composition) this.engine.updateFigure(figure, { placement: this.galleryPlacement(composition) });
     }
 
     const object = this.projectSlug && this.director.figure('stage', `object:${this.projectSlug}`);

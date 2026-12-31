@@ -125,6 +125,7 @@ async function setRail(view: Route['view'], html: string): Promise<void> {
     rail.dataset.view = view;
     rail.innerHTML = html;
     rail.scrollTop = 0;
+    stage?.relayout();
   });
 }
 

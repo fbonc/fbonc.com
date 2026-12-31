@@ -177,7 +177,13 @@ html.has-particles .rail > * {
   to { opacity: 0; transform: translateY(-6px); }
 }
 
-/* ----- Home: the name and a few paragraphs, level with the image ----- */
+/* ----- Home ----- */
+
+.site:has(> .rail[data-view='home']) .stage-box {
+  top: calc(var(--top) * 0.35);
+  bottom: calc(var(--bottom) * 0.5);
+  right: 0;
+}
 
 .rail[data-view='home'] {
   justify-content: center;
