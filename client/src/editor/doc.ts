@@ -3,7 +3,7 @@ import type { Transform } from '../site/gallery';
 import { defaultPipeline, halftone, toPixels, type DensityMap, type Pipeline } from './pipeline';
 import { sizeCurve } from './preview';
 
-export type Credit = { title: string; author: string; year: string; url: string; license: string };
+type Credit = { title: string; author: string; year: string; url: string; license: string };
 
 /** Everything the editor knows about one composition while it's open. */
 export type Doc = {

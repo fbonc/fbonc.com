@@ -11,7 +11,7 @@ export const LEAVE_TIMEOUT = 8;
 export const LEAVE_FADE = 1;
 
 /** No dispatch case matches it, so the shader runs the fallback. Matches `NO_BEHAVIOR` in shaders/common.wgsl. */
-export const NO_BEHAVIOR = 0xffff;
+const NO_BEHAVIOR = 0xffff;
 
 /** Matches `NO_FIGURE` in shaders/common.wgsl. */
 export const NO_FIGURE = 0xffffffff;

@@ -8,7 +8,7 @@ import { PROJECTS } from './content/projects';
 import { WRITINGS } from './content/writings';
 import { fallbackGallery, fallbackObject } from './fallback';
 import { Stage } from './stage';
-import { THEMES, applyTheme, type Theme, type ThemeName } from './themes';
+import { THEMES, applyTheme, type ThemeName } from './themes';
 import { articleHtml, homeRail, workRail, writingsRail } from './views';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;

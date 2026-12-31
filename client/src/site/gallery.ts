@@ -6,7 +6,7 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type Transform = ViewportPlacement['transform'];
 
 /** Matches the phone breakpoint in site.css. */
-export const WIDE = '(min-width: 861px)';
+const WIDE = '(min-width: 861px)';
 
 /** Most particles the image, object or text held by the stage track may take. */
 export const STAGE_BUDGET = 46_000;

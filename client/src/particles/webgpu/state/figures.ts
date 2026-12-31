@@ -2,7 +2,7 @@ import type { Binding, Color, FigurePatch, FigurePlacement, FigureSource, Pixels
 import * as wgsl from '../shaders/layouts';
 
 /** Figures alive at once. Matches `FIGURE_COUNT` in shaders/common.wgsl. */
-export const FIGURE_COUNT = 32;
+const FIGURE_COUNT = 32;
 
 /** Map figures are resampled so their longer side is at most this many cells. */
 const MAX_GRID = 4096;
@@ -51,7 +51,7 @@ function orientation([yaw, pitch, roll]: [number, number, number]): Mat3 {
 }
 
 /** Piecewise-linear over 0–1; identity without points. */
-export function evalCurve(curve: [number, number][] | undefined, x: number): number {
+function evalCurve(curve: [number, number][] | undefined, x: number): number {
   if (!curve || curve.length === 0) return x;
   if (x <= curve[0][0]) return curve[0][1];
 
@@ -298,8 +298,6 @@ export class FigureRecord {
     return this.grid?.colors ? this.grid.colors[cell] : packColor(this.color);
   }
 }
-
-export { packColor };
 
 /** The figure table on the GPU, and which of its slots are in use. */
 export class FigureTable {

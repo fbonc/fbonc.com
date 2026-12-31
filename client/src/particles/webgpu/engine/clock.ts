@@ -1,5 +1,5 @@
 /** Longest simulation step, seconds. */
-export const STEP = 1 / 120;
+const STEP = 1 / 120;
 
 const MAX_SUBSTEPS = 4;
 

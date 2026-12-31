@@ -41,7 +41,7 @@ function spreadBits(v: number): number {
 }
 
 /** Must match curve_key in shaders/assign.wgsl. */
-export function curveKey(x: number, y: number, view: View, curve: Curve): number {
+function curveKey(x: number, y: number, view: View, curve: Curve): number {
   const [vw, vh] = view.size;
   const band = 0.1 * Math.max(vw, vh);
   const max = (1 << KEY_BITS_PER_AXIS) - 1;

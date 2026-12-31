@@ -2,7 +2,7 @@ import { fieldSource } from '../shaders';
 import * as wgsl from '../shaders/layouts';
 
 /** CSS px per cell; coupling reaches about two cells. */
-export const FIELD_CELL = 22;
+const FIELD_CELL = 22;
 
 const MAX_DIMS: [number, number] = [256, 160];
 
