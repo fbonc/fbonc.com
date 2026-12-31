@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// The editor's endpoints, on the dev server only: list the compositions, save one into public/compositions, and set
-// the site's gallery.
+// The editor's endpoints, on the dev server only: list the compositions, save one into public/compositions, set the
+// site's gallery, and find the subject of a picture.
 const NAME = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const FILES = new Set(['density.png', 'fallback.png', 'source.jpg', 'base.png', 'mask.png']);
 /** Made by an earlier save and dropped by a later one; the picture, source.jpg, is never removed. */
@@ -57,6 +57,18 @@ export function editorServer() {
           send(res, 200, { ok: true });
         } catch (err) {
           send(res, 400, { error: String(err) });
+        }
+      });
+
+      server.middlewares.use('/__editor/segment', async (req, res) => {
+        if (req.method !== 'POST') return send(res, 405, { error: 'POST only' });
+        try {
+          const { image } = JSON.parse(await readBody(req));
+          const { subjectMatte } = await import('./segment.js');
+          const matte = await subjectMatte(Buffer.from(image.split(',')[1], 'base64'));
+          send(res, 200, { matte: `data:image/png;base64,${matte.toString('base64')}` });
+        } catch (err) {
+          send(res, 500, { error: String(err) });
         }
       });
 

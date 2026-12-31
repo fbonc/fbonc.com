@@ -1,12 +1,13 @@
 import { galleryTransform, drawnRect, imageColor, imageCount, regionPlacement, visibleArea, type Rect } from '../site/gallery';
 import { THEMES, applyTheme, type ThemeName } from '../site/themes';
 import { homeRail } from '../site/views';
+import { subjectMatte, similarColor } from './background';
 import { activeMask, newDoc, saveDoc, siteGallery, type Doc } from './doc';
 import { SOURCES, contentCrop, coverage, run, toPixels, type DensityMap, type Source } from './pipeline';
 import type { Preview } from './preview';
 import { button, check, choice, el, refresh, section, select, slider, text } from './ui';
 
-type Tool = 'crop' | 'erase' | 'restore';
+type Tool = 'crop' | 'erase' | 'restore' | 'similar';
 
 const PREVIEW_THEMES = Object.fromEntries(Object.entries(THEMES).map(([k, t]) => [k, t.label])) as Record<ThemeName, string>;
 
@@ -17,6 +18,7 @@ export async function editView(app: HTMLElement, preview: Preview | undefined, i
   let theme = THEMES[themeName];
   let tool: Tool = 'crop';
   let brush = 24;
+  let tolerance = 0.12;
   let showText = true;
   let gallery = await siteGallery();
   let inGallery = gallery.includes(doc.name);
@@ -63,11 +65,13 @@ export async function editView(app: HTMLElement, preview: Preview | undefined, i
     section('Image',
       el('div', { class: 'buttons' }, button('Choose image…', () => fileInput.click()), fileInput),
       sourceWrap,
-      choice<Tool>({ crop: 'Crop', erase: 'Erase', restore: 'Restore' }, () => tool, (t) => {
+      el('div', { class: 'buttons' }, button('Remove background', () => void removeBackground(), 'primary')),
+      choice<Tool>({ crop: 'Crop', erase: 'Erase', restore: 'Restore', similar: 'Similar color' }, () => tool, (t) => {
         tool = t;
         drawSource();
       }),
       slider('Brush', { min: 2, max: 120, step: 1, get: () => brush, set: (v) => (brush = v), hint: 'Erase and restore brush size, in screen px' }),
+      slider('Tolerance', { min: 0.02, max: 0.5, step: 0.01, get: () => tolerance, set: (v) => (tolerance = v), hint: 'Similar color: how different a color can be and still be erased' }),
       el('div', { class: 'buttons' },
         button('Trim to shape', () => {
           if (!map) return;
@@ -363,6 +367,10 @@ export async function editView(app: HTMLElement, preview: Preview | undefined, i
     }
 
     pushUndo();
+    if (tool === 'similar') {
+      eraseWith(similarColor(doc.image, doc.mask, fx, fy, tolerance));
+      return;
+    }
     last = [fx, fy];
     paint(fx, fy, fx, fy);
   });
@@ -420,6 +428,41 @@ export async function editView(app: HTMLElement, preview: Preview | undefined, i
     ctx.stroke();
     if (tool === 'erase') d().masked = true;
     changed();
+  }
+
+  /** Removes what `cut`'s alpha covers from the mask. */
+  function eraseWith(cut: OffscreenCanvas): void {
+    const ctx = d().mask.getContext('2d')!;
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.drawImage(cut, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    d().masked = true;
+    changed();
+  }
+
+  let removing = false;
+
+  async function removeBackground(): Promise<void> {
+    if (removing) return;
+    removing = true;
+    try {
+      say('Finding the subject… the first time downloads the model (115 MB) into the dev server, about a minute.');
+      const matte = await subjectMatte(d().image, d().mask);
+      pushUndo();
+      const m = d().mask;
+      const ctx = m.getContext('2d')!;
+      ctx.globalCompositeOperation = 'copy';
+      ctx.drawImage(matte, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      d().masked = true;
+      changed();
+      say('Background removed. Erase or restore to touch it up; ⌘Z undoes it.');
+    } catch (err) {
+      console.error(err);
+      say(`Couldn't remove the background: ${(err as Error).message}`, true);
+    } finally {
+      removing = false;
+    }
   }
 
   function pushUndo(): void {
