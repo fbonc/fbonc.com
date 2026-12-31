@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "density": {
+    "ink": "density.png",
+    "light": "density.png"
+  },
+  "fallback": {
+    "ink": "fallback.png",
+    "light": "fallback.png"
+  },
+  "transform": {
+    "x": 0.5,
+    "y": 0.5,
+    "scale": 1.0,
+    "rotation": 0,
+    "fit": "contain"
+  },
+  "count": 42000,
+  "dot": 6,
+  "overlap": 0.62,
+  "bindings": [
+    {
+      "from": "density",
+      "to": "size",
+      "curve": [
+        [
+          0,
+          1.6800000000000002
+        ],
+        [
+          0.5,
+          3.7199999999999998
+        ],
+        [
+          1,
+          6
+        ]
+      ]
+    }
+  ],
+  "hold": {
+    "scaleRatePerSec": 0.003
+  },
+  "source": {
+    "title": "Discomedusae, Kunstformen der Natur, plate 8 (detail)",
+    "author": "Ernst Haeckel",
+    "year": "1904",
+    "url": "https://commons.wikimedia.org/wiki/File:Haeckel_Discomedusae_8.jpg",
+    "license": "Public domain"
+  },
+  "editor": {
+    "file": "medusae.jpg",
+    "source": "ink",
+    "blur": 2.5,
+    "levels": [
+      0.12,
+      0.6,
+      0.85
+    ],
+    "crop": [
+      0.6,
+      0.44,
+      0.97,
+      0.99
+    ],
+    "dot": 6
+  }
+}

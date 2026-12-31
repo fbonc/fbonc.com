@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "density": {
+    "ink": "density.png",
+    "light": "density.png"
+  },
+  "fallback": {
+    "ink": "fallback.png",
+    "light": "fallback.png"
+  },
+  "transform": {
+    "x": 0.55,
+    "y": 0.5,
+    "scale": 1.35,
+    "rotation": -0.38,
+    "fit": "contain"
+  },
+  "count": 42000,
+  "dot": 8,
+  "overlap": 0.62,
+  "bindings": [
+    {
+      "from": "density",
+      "to": "size",
+      "curve": [
+        [
+          0,
+          2.24
+        ],
+        [
+          0.5,
+          4.96
+        ],
+        [
+          1,
+          8
+        ]
+      ]
+    }
+  ],
+  "hold": {
+    "scaleRatePerSec": 0.003
+  },
+  "source": {
+    "title": "The coast of Rio de Janeiro",
+    "author": "Natural Earth",
+    "year": "1:10m land",
+    "license": "Public domain",
+    "url": "https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/"
+  },
+  "editor": {
+    "coast": [
+      -45.2,
+      -41.6,
+      -23.8,
+      -22.3
+    ],
+    "band": 95,
+    "seed": 7
+  }
+}

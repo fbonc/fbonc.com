@@ -9,9 +9,9 @@
     "light": "fallback.png"
   },
   "transform": {
-    "x": 0.56,
-    "y": 0.58,
-    "scale": 1.0,
+    "x": 0.52,
+    "y": 0.52,
+    "scale": 1.05,
     "rotation": 0,
     "fit": "contain"
   },
@@ -49,33 +49,20 @@
     "license": "Public domain"
   },
   "editor": {
-    "image": "source.jpg",
+    "file": "wave.jpg",
+    "source": "ink",
+    "blur": 2,
+    "levels": [
+      0.22,
+      0.55,
+      0.9
+    ],
     "crop": [
       0.0,
-      0.1,
-      0.985,
-      0.97
+      0.0,
+      1.0,
+      1.0
     ],
-    "filters": [
-      {
-        "type": "source",
-        "from": "ink"
-      },
-      {
-        "type": "blur",
-        "radius": 2
-      },
-      {
-        "type": "levels",
-        "black": 0.22,
-        "white": 0.58,
-        "gamma": 0.9
-      },
-      {
-        "type": "feather",
-        "amount": 0.02
-      }
-    ],
-    "tone": 1
+    "dissolve": 0.16
   }
 }

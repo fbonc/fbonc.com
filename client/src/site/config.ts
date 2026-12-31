@@ -19,4 +19,4 @@ export const PERSON = {
 };
 
 /** Folders under public/compositions/. */
-export const GALLERY = ['wave', 'horse', 'rhinoceros', 'saturn'];
+export const GALLERY = ['purkinje', 'rio', 'wave', 'medusae', 'iceland', 'horse', 'cyclades', 'saturn'];
