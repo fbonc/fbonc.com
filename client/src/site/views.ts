@@ -20,11 +20,19 @@ export function homeRail(): string {
         <li><a class="section" href="/work" data-link>Notable Work</a></li>
         <li><a class="section" href="/writings" data-link>Writings</a></li>
       </ul>
-      <ul class="elsewhere" aria-label="Elsewhere">
-        ${PERSON.links.map((l) => `<li><a href="${l.href}"${l.href.startsWith('mailto:') ? ` title="${l.href.slice(7)}"` : ' target="_blank" rel="noopener"'}>${escape(l.label)}</a></li>`).join('')}
-      </ul>
+      <div class="elsewhere" role="group" aria-label="Elsewhere">
+        ${[PERSON.links.slice(0, 3), PERSON.links.slice(3)].map((row) => `<ul>${row.map(elsewhereLink).join('')}</ul>`).join('')}
+      </div>
     </nav>
   `);
+}
+
+/** Profiles open in a new tab; an email address opens the mail app, and shows itself on hover. */
+function elsewhereLink(l: { label: string; href: string }): string {
+  const mail = l.href.startsWith('mailto:');
+  const attrs = mail ? ` title="${escape(l.href.slice(7))}"` : ' target="_blank" rel="noopener"';
+
+  return `<li><a href="${l.href}"${attrs}>${escape(l.label)}</a></li>`;
 }
 
 /** Escaped text with `[words](href)` links: the site's own pages route in place, anything else opens a new tab. */

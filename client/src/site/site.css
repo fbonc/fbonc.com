@@ -227,13 +227,16 @@ html.has-particles .rail > * {
 }
 
 .elsewhere {
-  display: grid;
-  grid-template-columns: auto auto auto;
-  grid-auto-rows: calc(1.2rem * 1.55);
-  column-gap: clamp(1rem, 3vw, 1.6rem);
-  align-items: baseline;
   font-size: var(--small);
   color: var(--quiet);
+}
+
+/* One row per line of the sections beside it, with the same gap between every link. */
+.elsewhere ul {
+  display: flex;
+  gap: 1.1rem;
+  height: calc(1.2rem * 1.55);
+  align-items: baseline;
 }
 
 .elsewhere a:hover {
