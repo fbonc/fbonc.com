@@ -4,7 +4,6 @@ import { WRITINGS, formatDate, type Writing } from './content/writings';
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** Each child gets its place in the entrance stagger. */
 function stagger(html: string): string {
   let i = 0;
   return html.replace(/<(h1|h2|p|div|nav|ul|a|ol)\b([^>]*?) data-rise/g, (_, tag, rest) => `<${tag}${rest} style="--i:${i++}"`);
@@ -16,11 +15,15 @@ export function homeRail(): string {
   return stagger(`
     <h1 class="name" data-rise>${escape(PERSON.name)}</h1>
     <div class="about" data-rise>${about}</div>
-    <nav class="sections" aria-label="Sections" data-rise>
-      <a class="section" href="/work" data-link>Notable work</a>
-      <a class="section" href="/writings" data-link>Writings</a>
+    <nav class="index" data-rise>
+      <ul class="sections" aria-label="Sections">
+        <li><a class="section" href="/work" data-link>Notable work</a></li>
+        <li><a class="section" href="/writings" data-link>Writings</a></li>
+      </ul>
+      <ul class="elsewhere" aria-label="Elsewhere">
+        ${PERSON.links.map((l) => `<li><a href="${l.href}" target="_blank" rel="noopener">${escape(l.label)}</a></li>`).join('')}
+      </ul>
     </nav>
-    <p class="elsewhere" data-rise>${prose(PERSON.elsewhere)}</p>
   `);
 }
 

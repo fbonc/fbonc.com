@@ -7,16 +7,14 @@
 }
 
 :root {
-  /* One grid for every view: page margins, the rail's column, the gutter, and the line every view's text starts on. */
   --margin: clamp(24px, 5.5vw, 96px);
-  --gutter: clamp(32px, 5vw, 88px);
+  --gutter: clamp(48px, 8vw, 150px);
   --rail-width: clamp(300px, 29vw, 460px);
   --top: clamp(72px, 16vh, 180px);
   --bottom: clamp(40px, 8vh, 96px);
 
-  /* Three sizes and one face; hierarchy comes from place and color. */
   --small: 0.86rem;
-  --text: 1.1rem;
+  --text: 1.05rem;
   --title: clamp(1.6rem, 2.1vw, 2rem);
   --quiet: color-mix(in srgb, var(--muted) 78%, var(--bg));
 
@@ -63,7 +61,7 @@ a {
   color: inherit;
   text-decoration-line: underline;
   text-decoration-thickness: 1px;
-  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-decoration-color: color-mix(in srgb, currentColor 22%, transparent);
   text-underline-offset: 0.18em;
   transition: text-decoration-color 200ms, color 200ms;
 }
@@ -187,46 +185,62 @@ html.has-particles .rail > * {
 
 .rail[data-view='home'] {
   justify-content: center;
-  padding-top: calc(var(--top) * 0.5);
+  padding-bottom: calc(var(--bottom) * 1.4);
 }
 
 .name {
-  margin: 0 0 1.2rem;
-  font-size: var(--title);
-  font-weight: 400;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
+  margin: 0 0 0.9rem;
+  font-size: clamp(1.75rem, 2.4vw, 2.3rem);
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
 }
 
 .about p {
-  margin: 0 0 0.85rem;
+  margin: 0 0 0.75rem;
+  line-height: 1.5;
   text-wrap: pretty;
 }
 
-/* The two sections: the way into the site, a step up from the prose and set apart from the name by color and weight. */
-.sections {
+.index {
   display: flex;
-  gap: 1.8rem;
-  margin: 1.4rem 0 0;
+  align-items: baseline;
+  gap: clamp(2.5rem, 5vw, 4.5rem);
+  margin: 1.5rem 0 0;
+}
+
+.index ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .section {
-  font-size: 1.3rem;
+  font-size: 1.2rem;
   font-weight: 520;
-  line-height: 1.2;
+  line-height: 1.55;
   color: var(--accent);
-  text-decoration-thickness: 1.5px;
-  text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  text-underline-offset: 0.22em;
+}
+
+.section:hover {
+  color: var(--ink);
 }
 
 .elsewhere {
-  margin: 0.9rem 0 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-auto-rows: calc(1.2rem * 1.55);
+  column-gap: 1.6rem;
+  align-items: baseline;
   font-size: var(--small);
   color: var(--quiet);
 }
 
-/* ----- Sections: the name leads home; the title sits under it ----- */
+.elsewhere a:hover {
+  color: var(--ink);
+}
+
+/* ----- Section headers ----- */
 
 .home {
   align-self: flex-start;
