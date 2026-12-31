@@ -13,7 +13,6 @@
   "license": "ISC",
   "author": "",
   "type": "module",
-  "main": "app.js",
   "scripts": {
     "preview": "vite preview",
     "dev": "vite",
@@ -24,15 +23,12 @@
   "devDependencies": {
     "@huggingface/transformers": "^4.4.0",
     "@webgpu/types": "^0.1.72",
-    "tailwindcss": "^4.3.0",
     "typescript": "^7.0.2",
     "vite": "^8.0.16",
     "wgsl_reflect": "^1.8.0"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^6.0.0",
-    "@fontsource/ibm-plex-mono": "^6.0.1",
-    "@tailwindcss/vite": "^4.3.0",
-    "html2canvas-pro": "^2.0.4"
+    "@fontsource/ibm-plex-mono": "^6.0.1"
   }
 }
