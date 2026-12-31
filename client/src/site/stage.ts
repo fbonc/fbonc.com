@@ -2,11 +2,10 @@ import type { Arrive, Behavior, MapFigureSource, ParticleEngine, ViewportPlaceme
 import { Director, DomAdapter, type LoadedComposition, type Track } from '../particles/director';
 import { createWebGPUEngine } from '../particles/webgpu';
 import { GALLERY } from './config';
+import { FORM, SETTLE, STAGE_BUDGET, galleryTransform, imageCount, regionPlacement, visibleArea, type Rect } from './gallery';
 import type { Project } from './content/projects';
 import { SHAPE_TILT, shapePoints } from './shapes';
 import type { Theme } from './themes';
-
-type Rect = { x: number; y: number; w: number; h: number };
 
 const MAX_PARTICLES = 320_000;
 
@@ -18,8 +17,6 @@ const OBJECT_SPIN = 0.18;
 const TEXT_DENSITY = 1.15;
 const TEXT_DOT = 1.15;
 
-/** Matches the phone breakpoint in site.css. */
-const WIDE = '(min-width: 861px)';
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 /** Most particles a text formation may take: the page (the visible part of an article) is the largest. */
@@ -28,19 +25,14 @@ const LAYER_BUDGET = { page: 120_000, rail: 40_000, other: 6_000 };
 const HANDOFF_MS = 700;
 const CAPTURE_MS = 260;
 
-const STAGE_BUDGET = 46_000;
-
 // ----- Motion -----
 
 // One motion for everything: the old shape bursts, the new one forms, then settles. Particles never appear or vanish
 // in place; they grow in from past the edges and shrink out past them.
-const FORM: Arrive = { type: 'arrive', speed: 1000, brake: 1500, curve: 3, stagger: 0.4, eps: 0.8, fade: 0.6 };
 // Bursting particles all ease to the size text is made of, so the cloud between two shapes is one even grain.
 const BURST: Behavior = { type: 'explode', speed: 240, spread: 0.85, drag: 2.6, size: TEXT_DOT, fade: 0.25 };
 const BURST_MS = 450;
 const LEAVE: Behavior = { type: 'leave', speed: FORM.speed, brake: FORM.brake };
-/** An image settling into an even stipple; particles still on their way in finish at the speed they form at. */
-const SETTLE: Behavior = { type: 'relax', speed: FORM.speed, brake: FORM.brake };
 /** A formation counts as formed, and starts to settle, once most of it has landed. */
 const ARRIVAL = { frac: 0.85, timeoutMs: 2000 };
 
@@ -83,50 +75,6 @@ function settledField(theme: Theme): Behavior {
 
 function withAlpha([r, g, b]: readonly number[], a: number): [number, number, number, number] {
   return [r, g, b, a];
-}
-
-// ----- Placement -----
-
-/** The local half extents the engine gives a map with this aspect: its longer side is 1. */
-function halfSize(aspect: number): [number, number] {
-  return aspect >= 1 ? [0.5, 0.5 / aspect] : [0.5 * aspect, 0.5];
-}
-
-function fitScale(fit: 'contain' | 'cover', w: number, h: number, [hx, hy]: [number, number]): number {
-  return fit === 'cover' ? Math.max(w / (2 * hx), h / (2 * hy)) : Math.min(w / (2 * hx), h / (2 * hy));
-}
-
-function regionPlacement(t: ViewportPlacement['transform'], aspect: number, region: Rect, view: [number, number]): ViewportPlacement {
-  const half = halfSize(aspect);
-  const [vw, vh] = view;
-
-  return {
-    space: 'viewport',
-    transform: {
-      x: (region.x + t.x * region.w) / vw,
-      y: (region.y + t.y * region.h) / vh,
-      scale: (t.scale * fitScale(t.fit, region.w, region.h, half)) / fitScale(t.fit, vw, vh, half),
-      rotation: t.rotation,
-      fit: t.fit,
-    },
-  };
-}
-
-/** On phones a composition fills the stage box; elsewhere it uses its own transform, which may run past it. */
-function galleryTransform(c: LoadedComposition): ViewportPlacement['transform'] {
-  const t = c.composition.transform;
-  return matchMedia(WIDE).matches ? t : { ...t, x: 0.5, y: 0.5, scale: 1 };
-}
-
-/** CSS px², ignoring rotation. */
-function visibleArea(c: LoadedComposition, region: Rect): number {
-  const t = galleryTransform(c);
-  const half = halfSize(c.aspect);
-  const px = t.scale * fitScale(t.fit, region.w, region.h, half);
-  const onScreen = (center: number, size: number, view: number) =>
-    Math.max(0, Math.min(center + size / 2, view) - Math.max(center - size / 2, 0));
-
-  return onScreen(region.x + t.x * region.w, 2 * half[0] * px, innerWidth) * onScreen(region.y + t.y * region.h, 2 * half[1] * px, innerHeight);
 }
 
 // ----- Stage -----
@@ -554,15 +502,13 @@ export class Stage {
   /** Enough dots, packed hexagonally at the composition's spacing, to fill the image's mass. */
   private countFor(c: LoadedComposition | undefined): number {
     if (!c) return 20_000;
-    const { dot = 6, overlap = 0.62, count } = c.composition;
-    const filled = c.coverage[this.theme.particles.tone] * visibleArea(c, this.opts.region());
-    const spacing = dot * overlap;
+    const area = visibleArea(galleryTransform(c.composition.transform), c.aspect, this.opts.region());
 
-    return Math.round(Math.min(count, STAGE_BUDGET, filled / (spacing * spacing * 0.866)));
+    return imageCount(c.composition, c.coverage[this.theme.particles.tone], area);
   }
 
   private galleryPlacement(c: LoadedComposition): ViewportPlacement {
-    return regionPlacement(galleryTransform(c), c.aspect, this.opts.region(), [innerWidth, innerHeight]);
+    return regionPlacement(galleryTransform(c.composition.transform), c.aspect, this.opts.region());
   }
 
   /** Placements follow the stage region: on resize, and on scroll where the region scrolls with the page. */
