@@ -171,7 +171,7 @@ async function show(route: Route): Promise<void> {
 
 function titleFor(route: Route): string {
   const name = 'Felipe Bonchristiano';
-  if (route.view === 'work') return `${PROJECTS[route.focus].name} — Notable work — ${name}`;
+  if (route.view === 'work') return `${PROJECTS[route.focus].name} — Notable Work — ${name}`;
   if (route.view === 'writings') return `${WRITINGS.find((w) => w.slug === route.slug)!.title} — ${name}`;
   return name;
 }

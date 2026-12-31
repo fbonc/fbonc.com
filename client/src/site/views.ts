@@ -17,7 +17,7 @@ export function homeRail(): string {
     <div class="about" data-rise>${about}</div>
     <nav class="index" data-rise>
       <ul class="sections" aria-label="Sections">
-        <li><a class="section" href="/work" data-link>Notable work</a></li>
+        <li><a class="section" href="/work" data-link>Notable Work</a></li>
         <li><a class="section" href="/writings" data-link>Writings</a></li>
       </ul>
       <ul class="elsewhere" aria-label="Elsewhere">
@@ -79,7 +79,7 @@ export function workRail(focus: number): string {
   }).join('');
 
   return stagger(`
-    ${header('Notable work')}
+    ${header('Notable Work')}
     <ul class="rows" data-rise>${items}</ul>
     <p class="hint" data-rise>↑ ↓ to browse, drag to turn</p>
   `);
