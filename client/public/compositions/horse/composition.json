@@ -39,7 +39,7 @@
     }
   ],
   "hold": {
-    "scaleRatePerSec": 0.003
+    "scaleRatePerSec": 0.02
   },
   "source": {
     "title": "The Horse in Motion",

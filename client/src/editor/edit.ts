@@ -121,6 +121,10 @@ export async function editView(app: HTMLElement, preview: Preview | undefined, i
         preview?.color(imageColor(theme, d()));
       }, hint: 'How dark the image is: below 1 it is mixed toward the page, so it sits behind the text' }),
       slider('Most dots', { min: 2000, max: 46000, step: 1000, get: () => d().count, set: (v) => setDots(() => (d().count = v)) }),
+      slider('Spread', { min: 0, max: 0.05, step: 0.001, get: () => d().hold, set: (v) => {
+        d().hold = v;
+        preview?.spread(v);
+      }, hint: 'How fast the light parts spread out while the image is shown, per second; the darkest barely move. Re-forms the preview to show it' }),
       stats,
     ),
     section('Place',
@@ -222,7 +226,7 @@ export async function editView(app: HTMLElement, preview: Preview | undefined, i
     stats.textContent = `${map.width}×${map.height} map · ${(cover * 100).toFixed(1)}% filled · ${count.toLocaleString()} dots`;
 
     if (mapDirty || placeDirty) {
-      preview?.show({ density, color: imageColor(theme, doc), dot: doc.dot, count, placement: regionPlacement(t, aspect, r) });
+      preview?.show({ density, color: imageColor(theme, doc), dot: doc.dot, count, placement: regionPlacement(t, aspect, r), drift: doc.hold });
     }
     mapDirty = placeDirty = false;
 

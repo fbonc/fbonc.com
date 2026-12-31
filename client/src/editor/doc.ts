@@ -1,5 +1,5 @@
 import type { Composition } from '../particles/director';
-import type { Transform } from '../site/gallery';
+import { DRIFT, type Transform } from '../site/gallery';
 import { defaultPipeline, halftone, toPixels, type DensityMap, type Pipeline } from './pipeline';
 import { sizeCurve } from './preview';
 
@@ -68,7 +68,7 @@ export async function openDoc(name: string): Promise<Doc> {
     strength: c.strength ?? 1,
     count: c.count,
     transform: c.transform,
-    hold: c.hold?.scaleRatePerSec ?? 0.003,
+    hold: c.hold?.scaleRatePerSec ?? DRIFT,
     credit: { title: '', author: '', year: '', url: '', license: '', ...c.source },
   };
 }
@@ -89,7 +89,7 @@ export async function newDoc(file: Blob): Promise<Doc> {
     strength: 0.7,
     count: 42_000,
     transform: { x: 0.5, y: 0.5, scale: 1, rotation: 0, fit: 'contain' },
-    hold: 0.003,
+    hold: DRIFT,
     credit: { title: '', author: '', year: '', url: '', license: 'Public domain' },
   };
 }

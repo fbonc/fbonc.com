@@ -1,6 +1,6 @@
 import type { Binding, Color, FigureH, ParticleEngine, Pixels, TroupeH, ViewportPlacement } from '../particles/core';
 import { createWebGPUEngine } from '../particles/webgpu';
-import { FORM, SETTLE } from '../site/gallery';
+import { DRIFT, FORM, HOLD_MS, SETTLE } from '../site/gallery';
 
 const MAX_PARTICLES = 120_000;
 const BURST_MS = 450;
@@ -12,6 +12,7 @@ export type Shown = {
   dot: number;
   count: number;
   placement: ViewportPlacement;
+  drift: number;                 // how fast the held image's sparsest parts spread out, per second
 };
 
 /** Starts the engine drawing to the canvas every frame, with the view following the window and the page's scroll. */
@@ -50,10 +51,22 @@ export class Preview {
   private count = 0;
 
   private density?: Pixels;
+  private placement?: ViewportPlacement;
+  private drift = DRIFT;
+  private holdTimer = 0;
 
   private constructor(private engine: ParticleEngine) {
     this.troupe = engine.createTroupe('editor');
     settleOnArrival(engine, (t) => t === this.troupe);
+    // Once formed, the image spreads out for as long as the site holds it.
+    const hold = (t: TroupeH) => {
+      if (t !== this.troupe || !this.figure) return;
+      this.engine.updateFigure(this.figure, { drift: { scaleRatePerSec: this.drift } });
+      clearTimeout(this.holdTimer);
+      this.holdTimer = window.setTimeout(() => this.figure && this.engine.updateFigure(this.figure, { drift: { scaleRatePerSec: 0 } }), HOLD_MS);
+    };
+    engine.on('arrived', hold);
+    engine.on('timeout', hold);
   }
 
   static async create(canvas: HTMLCanvasElement): Promise<Preview> {
@@ -65,7 +78,9 @@ export class Preview {
    * re-forms it.
    */
   show(s: Shown): void {
-    const source = { color: s.color, bindings: sizeCurve(s.dot), placement: s.placement };
+    const source = { color: s.color, bindings: sizeCurve(s.dot), placement: s.placement, drift: { scaleRatePerSec: 0 } };
+    this.placement = s.placement;
+    this.drift = s.drift;
 
     if (!this.figure) {
       this.figure = this.engine.createFigure({ kind: 'map', size: s.dot, density: s.density, ...source });
@@ -92,6 +107,12 @@ export class Preview {
   }
 
   /** Bursts the image and forms it again, as the site changes images. */
+  /** Sets how fast the held image spreads out, and forms it again to show it. */
+  spread(rate: number): void {
+    this.drift = rate;
+    this.replay();
+  }
+
   replay(): void {
     this.engine.setBehavior(this.troupe, { type: 'explode', speed: 240, spread: 0.85, drag: 2.6, size: 1.15, fade: 0.25 });
     setTimeout(() => this.form(), BURST_MS);
@@ -99,6 +120,8 @@ export class Preview {
 
   private form(): void {
     if (!this.figure) return;
+    // Back at its placement, undoing the last hold's spread.
+    this.engine.updateFigure(this.figure, { placement: this.placement, drift: { scaleRatePerSec: 0 } });
     this.engine.assign(this.troupe, this.figure, { arrival: ARRIVAL });
     this.engine.setBehavior(this.troupe, FORM, 150);
   }

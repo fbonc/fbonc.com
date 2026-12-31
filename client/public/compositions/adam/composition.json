@@ -40,7 +40,7 @@
     }
   ],
   "hold": {
-    "scaleRatePerSec": 0.003
+    "scaleRatePerSec": 0.015
   },
   "source": {
     "title": "The Creation of Adam",

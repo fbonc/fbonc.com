@@ -73,6 +73,12 @@ export const FORM: Arrive = { type: 'arrive', speed: 1000, brake: 1500, curve: 3
 /** An image settling into an even stipple; particles still on their way in finish at the speed they form at. */
 export const SETTLE: Behavior = { type: 'relax', speed: FORM.speed, brake: FORM.brake };
 
+/** How long a formed image holds before the next one replaces it. */
+export const HOLD_MS = 10_000;
+
+/** How fast a held image's sparsest parts spread out, per second, unless its composition sets its own. */
+export const DRIFT = 0.02;
+
 /** The theme's image color, mixed toward the page by the composition's strength. */
 export function imageColor(theme: Theme, c: Pick<Composition, 'strength'>): Color {
   const strength = Math.min(1, Math.max(0, c.strength ?? 1));

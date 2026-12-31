@@ -163,13 +163,13 @@ type FigurePatch = {
   placement?: FigurePlacement;
   bindings?: Binding[];
   grid?: number;
-  drift?: { scaleRatePerSec: number };        // slow outward scale about the density-weighted center
+  drift?: { scaleRatePerSec: number };        // spread out from the figure's origin, sparse parts fastest
 };
 ```
 
 - **Density is final.** Filters, tone curves and any other shaping happen before `createFigure`. The engine only samples the map.
 - **Loading is the host's job.** The engine takes `ImageBitmap`s, never URLs; the director fetches composition assets, as the adapter reads the DOM.
-- **Compositions.** A composition asset is a figure's maps and placement plus two director-level fields: `count` (the troupe size to use) and `hold` (the drift rate while held). See Editor.
+- **Compositions.** A composition asset is a figure's maps and placement plus two director-level fields: `count` (the troupe size to use) and `hold` (the drift rate of its sparsest parts while held). See Editor.
 
 ## GPU state
 
@@ -365,7 +365,7 @@ Stipples are damped weighted Lloyd relaxation running live on the GPU. Each run 
 
 **Grid resolution.** Choose R so each Voronoi cell covers at least \~16 grid pixels, capped at 1024² (2048² where the GPU allows). 30k particles on 1024² gives about 35 pixels per cell. A composition may pin R; otherwise the engine chooses it.
 
-**Relax outward.** While a stipple holds, `updateFigure` scales the figure slowly about its density-weighted center. The particles follow through relaxation, so the image is a valid stipple at every instant.
+**Spread outward.** While a stipple holds, `updateFigure` sets a drift rate and the image spreads out from the figure's origin: the dots in its sparsest parts move away from each other at that rate, and those in its densest parts at 8% of it (`DENSE_DRIFT` in `common.wgsl`), so dark masses stay almost still while the light parts around them open up. Each target carries its `spread`, 0 to 1, from the density where it was sampled, relative to the map's densest and sparsest cells; the figure carries the drift it has built up, and `project` scales each target out by it at its own rate. Because the spread happens where targets meet the view, relaxation is untouched: the stipple stays even in the map's own frame, and nothing pulls the spreading back, so the motion is steady. A new placement undoes it. The site's gallery spreads its sparsest parts 2% a second (`DRIFT` in `site/gallery.ts`) for the 10 s each image holds.
 
 **Tone curve.** In 2D, a converged weighted stipple puts dot density in proportion to √ρ. The editor therefore bakes density as ρ² by default, so its sliders change dot density linearly. The engine applies no curve of its own.
 
@@ -570,7 +570,7 @@ The editor is a separate page, `client/editor.html`, on the dev server only: the
   - *solid*, which fills a shape's inside flat and keeps its edge soft;
   - a ragged edge fade wherever the crop cuts through;
   - and the tone exponent.
-- **Dots:** size, spacing (`overlap`), strength, and the most dots. Strength mixes the theme's image color toward the page (`imageColor` in `site/gallery.ts`), so an image can sit a tone lighter than the text; new compositions start at 0.7. The count is what the site would use: `imageCount` over the visible area and the map's coverage.
+- **Dots:** size, spacing (`overlap`), strength, the most dots, and spread, the `hold` drift rate; changing it re-forms the preview, which spreads for as long as the site would hold it. Strength mixes the theme's image color toward the page (`imageColor` in `site/gallery.ts`), so an image can sit a tone lighter than the text; new compositions start at 0.7. The count is what the site would use: `imageCount` over the visible area and the map's coverage.
 - **Place:** drag the image on the page to move it, scroll to scale it, shift-drag or alt-scroll to rotate it. The numbers are in the panel too. A dashed outline shows the unrotated map's frame, rotated. The transform is relative to the image area (`.stage-box`), as the site reads it.
 - **Credit**, the folder to save as, whether the site's gallery includes it, and a theme to preview in. *R* replays the formation and *H* hides the panel.
 
@@ -600,7 +600,7 @@ The editor is a separate page, `client/editor.html`, on the dev server only: the
   "overlap": 0.62,
   "strength": 0.7,
   "bindings": [{ "from": "density", "to": "size", "curve": [[0, 2.24], [0.5, 4.96], [1, 8]] }],
-  "hold": { "scaleRatePerSec": 0.003 },
+  "hold": { "scaleRatePerSec": 0.02 },
   "source": { "title": "The Great Wave off Kanagawa", "author": "Katsushika Hokusai", "year": "c. 1831", "url": "…", "license": "Public domain" },
   "editor": { "tool": "editor", "image": "source.jpg", "mask": "mask.png", "pipeline": { "crop": [0, 0, 1, 1], "source": "darkness", "…": "…" } }
 }

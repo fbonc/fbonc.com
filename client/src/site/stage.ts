@@ -2,7 +2,7 @@ import type { Arrive, Behavior, MapFigureSource, ParticleEngine, ViewportPlaceme
 import { Director, DomAdapter, type LoadedComposition, type Track } from '../particles/director';
 import { createWebGPUEngine } from '../particles/webgpu';
 import { GALLERY } from './config';
-import { FORM, SETTLE, STAGE_BUDGET, galleryTransform, imageColor, imageCount, regionPlacement, visibleArea, type Rect } from './gallery';
+import { DRIFT, FORM, HOLD_MS, SETTLE, STAGE_BUDGET, galleryTransform, imageColor, imageCount, regionPlacement, visibleArea, type Rect } from './gallery';
 import type { Project } from './content/projects';
 import { SHAPE_TILT, shapePoints } from './shapes';
 import type { Theme } from './themes';
@@ -211,7 +211,7 @@ export class Stage {
             { behavior: SETTLE, blendMs: 400 },
             { run: () => this.driftGallery() },
           ],
-          on: { 'after:10000': () => this.change('galleryIn'), 'custom:next': () => this.change('galleryIn'), ...toObject, ...toHidden },
+          on: { [`after:${HOLD_MS}`]: () => this.change('galleryIn'), 'custom:next': () => this.change('galleryIn'), ...toObject, ...toHidden },
         },
 
         burst: {
@@ -495,7 +495,7 @@ export class Stage {
     const c = this.director.composition('stage', { list: 'gallery' });
     const figure = this.director.figure('stage', { list: 'gallery' });
     if (c && figure && !this.opts.reducedMotion) {
-      this.engine.updateFigure(figure, { drift: { scaleRatePerSec: c.composition.hold?.scaleRatePerSec ?? 0.003 } });
+      this.engine.updateFigure(figure, { drift: { scaleRatePerSec: c.composition.hold?.scaleRatePerSec ?? DRIFT } });
     }
   }
 
