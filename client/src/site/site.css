@@ -129,7 +129,6 @@ button {
   min-width: 0;
 }
 
-/* The image or object fills the rest of the grid, margin to margin. */
 .stage-box {
   position: fixed;
   top: calc(var(--top) * 0.5);
@@ -151,7 +150,7 @@ button {
   cursor: grabbing;
 }
 
-/* ----- Rail content: a staggered entrance, a quick exit. With particles, they form the entrance instead. ----- */
+/* ----- Rail content: a staggered entrance; with particles, they form it instead ----- */
 
 .rail > * {
   animation: rise 700ms var(--ease-out) both;
@@ -258,7 +257,7 @@ html.has-particles .rail > * {
   font-weight: 400;
 }
 
-/* ----- Lists: a title and a year ----- */
+/* ----- Lists ----- */
 
 .rows {
   margin: 0;
@@ -342,7 +341,7 @@ html.has-particles .rail > * {
   padding-top: 2rem;
 }
 
-/* ----- Caption: the image's credit, in the corner ----- */
+/* ----- Caption ----- */
 
 .caption {
   position: fixed;
@@ -363,7 +362,7 @@ html.has-particles .rail > * {
   opacity: 1;
 }
 
-/* ----- Article: in the image's column, from the same line as the rail ----- */
+/* ----- Article ----- */
 
 .article {
   max-width: 36rem;

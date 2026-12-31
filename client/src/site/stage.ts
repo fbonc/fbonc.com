@@ -25,11 +25,9 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 /** Most particles a text formation may take: the page (the visible part of an article) is the largest. */
 const LAYER_BUDGET = { page: 120_000, rail: 40_000, other: 6_000 };
 
-/** Text crossfades: the real text fading in under its particles, or out under them. */
 const HANDOFF_MS = 700;
 const CAPTURE_MS = 260;
 
-/** Most particles the image, object or text held by the stage track may take. */
 const STAGE_BUDGET = 46_000;
 
 // ----- Motion -----
@@ -136,7 +134,6 @@ function visibleArea(c: LoadedComposition, region: Rect): number {
 export type StageOptions = {
   theme: Theme;
   reducedMotion: boolean;
-  /** The stage region in viewport px, read whenever layout may have changed. */
   region: () => Rect;
   onCaption: (c: LoadedComposition | undefined) => void;
 };
@@ -147,7 +144,6 @@ export class Stage {
   private director: Director;
   private theme: Theme;
   private layers = new Map<string, { count: number; ready: Promise<void> }>();
-  /** Where the stage goes after its burst. */
   private next = 'galleryIn';
   private projects = new Map<string, Project>();
   private projectSlug?: string;
@@ -193,10 +189,6 @@ export class Stage {
     return new Stage(engine, opts);
   }
 
-  /**
-   * Starts drawing. Particles recruited before this fade in across the view; after it, new ones enter from
-   * offscreen. The engine's clock drops time it can't simulate, so a tab coming back doesn't race to catch up.
-   */
   start(): void {
     if (this.started) return;
     this.started = true;
@@ -216,7 +208,6 @@ export class Stage {
     this.ready = this.director.track(this.stageTrack(projects));
   }
 
-  /** Runs once the stage track has loaded; calls made meanwhile run in order. */
   private whenReady(fn: () => void): void {
     void this.ready.then(fn);
   }
@@ -275,7 +266,6 @@ export class Stage {
           on: { 'after:10000': () => this.change('galleryIn'), 'custom:next': () => this.change('galleryIn'), ...toObject, ...toHidden },
         },
 
-        // Every change of what the stage shows starts here, then goes on to `this.next`.
         burst: {
           enter: [{ behavior: BURST }, { run: () => this.opts.onCaption(undefined) }],
           on: { [`after:${BURST_MS}`]: () => this.next, ...toGallery, ...toObject, ...toHidden },
@@ -419,7 +409,6 @@ export class Stage {
 
   // ----- Entry -----
 
-  /** The entry field is the first fill, so it streams in from past the edges of the view. */
   async startEntry(count: number): Promise<void> {
     await this.director.track({
       name: 'entry',
@@ -474,7 +463,6 @@ export class Stage {
 
   // ----- Objects -----
 
-  /** Drag to turn the object in focus; it eases back into its slow spin when let go. */
   turnObject(dx: number, dy: number): void {
     const figure = this.projectSlug && this.director.figure('stage', `object:${this.projectSlug}`);
     if (!figure) return;
@@ -502,7 +490,6 @@ export class Stage {
     ease();
   }
 
-  /** Bursts what the stage shows, then goes to `next`; with nothing showing, goes straight there. */
   private change(next: string): string {
     this.next = next;
     const now = this.director.stateOf('stage');
