@@ -44,7 +44,7 @@ type Route =
 function parse(path: string): Route {
   const [, section, slug] = path.split('/');
   if (section === 'writings') {
-    // Writings always has one open: the one asked for, or else the newest.
+    // Writing always has one open: the one asked for, or else the newest.
     return { view: 'writings', slug: WRITINGS.some((w) => w.slug === slug) ? slug : WRITINGS[0].slug };
   }
   if (section === 'work') {

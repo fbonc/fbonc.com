@@ -18,7 +18,7 @@ export function homeRail(): string {
     <nav class="index" data-rise>
       <ul class="sections" aria-label="Sections">
         <li><a class="section" href="/work" data-link>Notable Work</a></li>
-        <li><a class="section" href="/writings" data-link>Writings</a></li>
+        <li><a class="section" href="/writings" data-link>Writing</a></li>
       </ul>
       <div class="elsewhere" role="group" aria-label="Elsewhere">
         ${[PERSON.links.slice(0, 3), PERSON.links.slice(3)].map((row) => `<ul>${row.map(elsewhereLink).join('')}</ul>`).join('')}
@@ -59,7 +59,7 @@ export function writingsRail(current: string): string {
     </li>`).join('');
 
   return stagger(`
-    ${header('Writings')}
+    ${header('Writing')}
     <ul class="rows" data-rise>${items}</ul>
   `);
 }
