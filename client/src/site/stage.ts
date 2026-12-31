@@ -18,6 +18,10 @@ const OBJECT_SPIN = 0.18;
 const TEXT_DENSITY = 1.15;
 const TEXT_DOT = 1.15;
 
+/** Matches the phone breakpoint in site.css. */
+const WIDE = '(min-width: 861px)';
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
 /** Most particles a text formation may take: the page (the visible part of an article) is the largest. */
 const LAYER_BUDGET = { page: 120_000, rail: 40_000, other: 6_000 };
 
@@ -157,9 +161,18 @@ export class Stage {
       engine.setView(v);
       this.relayout();
     });
+
+    // Only the reader's own scrolling: the site's scroll resets happen before the text is sampled.
+    const scrolled = () => {
+      for (const name of this.layers.keys()) this.director.send(`${name}:scrolled`);
+    };
+    addEventListener('wheel', scrolled, { passive: true });
+    addEventListener('touchmove', scrolled, { passive: true });
+    addEventListener('keydown', (e) => {
+      if (SCROLL_KEYS.has(e.key)) scrolled();
+    });
   }
 
-  /** Undefined without WebGPU, or if the engine fails to start. */
   static async create(canvas: HTMLCanvasElement, opts: StageOptions): Promise<Stage | undefined> {
     const engine = createWebGPUEngine();
     try {
@@ -373,10 +386,15 @@ export class Stage {
         },
         // Captured text with nothing to become: it bursts, other shapes take what they need, the rest leave.
         letGo: { enter: [{ behavior: BURST }], on: { [`after:${BURST_MS * 2}`]: 'idle', ...form } },
-        burst: { enter: [{ behavior: BURST }], on: { [`after:${BURST_MS}`]: 'form', ...form } },
+        burst: { enter: [{ behavior: BURST }], on: { [`after:${BURST_MS}`]: 'form', [`custom:${name}:scrolled`]: 'hurry', ...form } },
         form: {
           enter: [size, assign, { behavior: FORM, blendMs: 150 }],
-          on: { arrived: 'handoff', timeout: 'handoff', ...form },
+          on: { arrived: 'handoff', timeout: 'handoff', [`custom:${name}:scrolled`]: 'hurry', ...form },
+        },
+        // Scrolled mid-formation: what's in view now was never sampled, so the real text takes over at once.
+        hurry: {
+          enter: [{ crossfade: name, dir: 'in', ms: HANDOFF_MS / 2 }, { release: 'all', exit: LEAVE }],
+          on: { [`after:${HANDOFF_MS / 2 + 100}`]: 'idle', ...form },
         },
         handoff: {
           enter: [
