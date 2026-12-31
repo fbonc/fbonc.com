@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "density": {
+    "ink": "density.png",
+    "light": "density.png"
+  },
+  "fallback": {
+    "ink": "fallback.png",
+    "light": "fallback.png"
+  },
+  "transform": {
+    "x": 0.4721522499239891,
+    "y": 0.28349659390383375,
+    "scale": 1.669918791411189,
+    "rotation": 0.68,
+    "fit": "contain"
+  },
+  "count": 46000,
+  "dot": 7,
+  "overlap": 0.35,
+  "strength": 1,
+  "bindings": [
+    {
+      "from": "density",
+      "to": "size",
+      "curve": [
+        [
+          0,
+          1.9600000000000002
+        ],
+        [
+          0.5,
+          4.34
+        ],
+        [
+          1,
+          7
+        ]
+      ]
+    }
+  ],
+  "hold": {
+    "scaleRatePerSec": 0.003
+  },
+  "source": {
+    "title": "The Creation of Adam",
+    "author": "Michelangelo",
+    "year": "c. 1512",
+    "url": "https://commons.wikimedia.org/wiki/File:Michelangelo_-_Creation_of_Adam_(cropped).jpg",
+    "license": "Public domain"
+  },
+  "editor": {
+    "tool": "editor",
+    "image": "source.jpg",
+    "mask": "mask.png",
+    "pipeline": {
+      "crop": [
+        0,
+        0.1797166045010209,
+        1,
+        0.6693280977312391
+      ],
+      "resolution": 1151,
+      "source": "darkness",
+      "blur": 0,
+      "levels": {
+        "black": 0,
+        "white": 1,
+        "gamma": 0.55
+      },
+      "solid": 0,
+      "edge": {
+        "width": 0,
+        "roughness": 0.5
+      },
+      "tone": 1
+    }
+  }
+}

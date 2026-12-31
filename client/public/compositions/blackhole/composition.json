@@ -9,10 +9,10 @@
     "light": "fallback.png"
   },
   "transform": {
-    "x": 0.5,
-    "y": 0.5,
-    "scale": 0.92,
-    "rotation": 0,
+    "x": 0.66,
+    "y": 0.44,
+    "scale": 1.75,
+    "rotation": -0.2,
     "fit": "contain"
   },
   "count": 42000,
@@ -42,20 +42,13 @@
     "scaleRatePerSec": 0.003
   },
   "source": {
-    "title": "Iceland",
-    "author": "Natural Earth",
-    "year": "1:10m land",
-    "license": "Public domain",
-    "url": "https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/"
+    "title": "A black hole",
+    "author": "rendered for this site",
+    "year": "2026",
+    "url": "",
+    "license": ""
   },
   "editor": {
-    "coast": [
-      -24.8,
-      -13.0,
-      63.15,
-      66.65
-    ],
-    "band": 400,
-    "seed": 11
+    "script": "scratch/bake/blackhole.py"
   }
 }
