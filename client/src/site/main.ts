@@ -1,7 +1,4 @@
-import '@fontsource-variable/newsreader/opsz.css';
-import '@fontsource-variable/newsreader/opsz-italic.css';
-import '@fontsource-variable/inter';
-import '@fontsource-variable/inter/wght-italic.css';
+import '@fontsource-variable/manrope';
 import '@fontsource/ibm-plex-mono/400.css';
 import './site.css';
 
