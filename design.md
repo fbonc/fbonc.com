@@ -251,6 +251,7 @@ The vocabulary is part of the contract: core declares each behavior's name and p
 | `drift` | Curl noise field plus drag, kept inside the view and its offscreen band | Background particles |
 | `leave` | Toward the nearest edge and out; keeps appearance | The default exit |
 | `relax` | Soft `arrive` toward the particle's live Voronoi centroid, plus short-range separation for particles that lost their cell | Held stipples |
+| `oscillate` | Kuramoto oscillators: each particle pulses at its own rate, and its phase is pulled toward the neighbourhood's mean phase, read from a phase field that a pass averages into a grid each frame. A machine current pins phases to one fast clock where it runs, and those particles slide all one way. The pulse sets size and brightness; the motion is a gentle flow | The entry field |
 
 ## Behavior ABI (WebGPU backend)
 
@@ -552,48 +553,62 @@ adapter.onEvent((e) => director.dispatch(e));
 
 ## Editor (separate tool)
 
-The editor is a separate app. It owns all image processing: it runs the filter chain and tone curve itself, bakes the final maps, and previews them with the same engine, so what you see in the editor is what the site renders. It exports a composition, never particle positions.
+The editor is a separate page, `client/editor.html`, on the dev server only: the production build takes `index.html` alone, and the site imports nothing from `src/editor/`. The editor imports from the site instead, so its preview is the site's: the home layout from `site.css` and `homeRail()`, the placement maths, counts and motion from `site/gallery.ts`, and the themes. It owns all image processing, bakes the maps, and previews them with the same engine. It exports a composition, never particle positions.
 
-**What it edits**
+**Library** (`editor.html`). Every folder in `public/compositions/` that has a `composition.json`, each as a card: the source image beside its stipple, drawn live by the engine at the card's size (or the static fallback without WebGPU). The cards show which compositions the site's gallery includes and in what order. Toggling and reordering them writes `index.json` straight away.
 
-- **Placement:** position, rotation and scale in normalized viewport space, plus a fit mode, previewed at several aspect ratios.
-- **Filter chain:** an ordered list of passes: saturation, inversion, levels and gamma, contrast, blur, edge boost. It runs in the editor, which may implement and extend it however it likes.
-- **Stipple parameters:** particle count, tone curve (default ρ²), relaxation gain, and an optional grid resolution that overrides the engine's automatic choice.
-- **Channel bindings:** map → particle attribute through a curve, e.g. density → size, source RGB → color. A new attribute is a new binding, with no format change.
-- **Hold behavior:** drift rate for relaxing outward.
+**Editor** (`?edit=<name>`, or `?new` to start from an image). The site's home page, with a panel over it:
 
-**What the engine must expose to support it:** `createFigure` from maps, `updateFigure` to swap maps and change bindings without re-creating the figure, and an `assign` to a figure. The site uses the same calls. The editor needs no private API.
+- **Image:** choose or drop a source image. Crop it by dragging on the source view (edges, corners, move, or a new rectangle). Everything else is cut out with a mask, whose alpha is how much of each pixel to keep:
+  - *Remove background* replaces the mask with the subject's soft matte, from a segmentation model the dev server runs (below);
+  - *Similar color* erases the connected area around a click whose color is within a tolerance of it;
+  - *Erase* and *Restore* are a brush.
 
-**Composition asset** (one JSON file plus baked maps)
+  Undo is ⌘Z. *Trim to shape* crops to the map's content.
+- **Tone:** the pipeline in `editor/pipeline.ts`, which runs on the CPU over the cropped image at a chosen resolution:
+  - a source value: darkness, brightness, ink, warmth, or `map` (the image is already a density map);
+  - a blur, then levels (black, white, gamma);
+  - the mask;
+  - *solid*, which fills a shape's inside flat and keeps its edge soft;
+  - a ragged edge fade wherever the crop cuts through;
+  - and the tone exponent.
+- **Dots:** size, spacing (`overlap`), strength, and the most dots. Strength mixes the theme's image color toward the page (`imageColor` in `site/gallery.ts`), so an image can sit a tone lighter than the text; new compositions start at 0.7. The count is what the site would use: `imageCount` over the visible area and the map's coverage.
+- **Place:** drag the image on the page to move it, scroll to scale it, shift-drag or alt-scroll to rotate it. The numbers are in the panel too. A dashed outline shows the unrotated map's frame, rotated. The transform is relative to the image area (`.stage-box`), as the site reads it.
+- **Credit**, the folder to save as, whether the site's gallery includes it, and a theme to preview in. *R* replays the formation and *H* hides the panel.
+
+**Saving** (⌘S) writes the folder through the dev server and leaves the page as it is. The plugin tells Vite's watcher to ignore `public/compositions/`, so a save doesn't reload the page. The plugin is `client/scripts/editorServer.js`, with `apply: 'serve'`, and it adds three endpoints:
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /__editor/compositions` | Lists the folders that have a `composition.json` |
+| `POST /__editor/save` | `{name, composition, files, gallery?}`: writes `density.png`, `fallback.png` (a halftone alpha mask, for no WebGPU), the image (`source.jpg`, at most 2400 px; or `base.png` when the editor started from a composition's density map, so its `source.jpg` is kept) and `mask.png` (only when something is erased). It removes `base.png` and `mask.png` when a later save drops them, and never removes `source.jpg`, and writes `index.json` if given |
+| `POST /__editor/gallery` | `{gallery}`: writes `index.json`, after checking each name has a composition |
+| `POST /__editor/segment` | `{image}` (a PNG, at most 1024 px): returns `{matte}`, a PNG whose alpha is the subject |
+
+**Background removal** runs BiRefNet lite (MIT) through transformers.js in the dev server (`scripts/segment.js`), on the CPU, in about four seconds. The first use downloads the model (115 MB) into transformers.js's cache in `node_modules`. It runs in Node rather than the browser because Chrome on Apple GPUs caps storage buffers per shader stage at 10, below what the model needs, and in WASM the model runs out of memory.
+
+**The gallery list** is `public/compositions/index.json`. The site imports it at build time (`GALLERY` in `site/config.ts`), so the editor never edits site code.
+
+**Composition asset**
 
 ```json
 {
   "version": 1,
-  "density": "portrait.density.png",
-  "color": "portrait.png",
-  "transform": { "x": 0.5, "y": 0.5, "scale": 0.8, "rotation": 0, "fit": "contain" },
-  "count": 30000,
-  "grid": 1024,
-  "bindings": [
-    { "from": "density", "to": "size", "curve": [[0, 1.0], [1, 3.5]] },
-    { "from": "color", "to": "color" }
-  ],
-  "hold": { "scaleRatePerSec": 0.004 },
-  "editor": {
-    "image": "portrait.webp",
-    "filters": [
-      { "type": "saturation", "amount": 0 },
-      { "type": "invert" },
-      { "type": "levels", "black": 0.08, "white": 0.92, "gamma": 1.1 }
-    ],
-    "tone": "square"
-  }
+  "density": { "ink": "density.png", "light": "density.png" },
+  "fallback": { "ink": "fallback.png", "light": "fallback.png" },
+  "transform": { "x": 0.62, "y": 0.62, "scale": 1.3, "rotation": 0, "fit": "contain" },
+  "count": 42000,
+  "dot": 8,
+  "overlap": 0.62,
+  "strength": 0.7,
+  "bindings": [{ "from": "density", "to": "size", "curve": [[0, 2.24], [0.5, 4.96], [1, 8]] }],
+  "hold": { "scaleRatePerSec": 0.003 },
+  "source": { "title": "The Great Wave off Kanagawa", "author": "Katsushika Hokusai", "year": "c. 1831", "url": "…", "license": "Public domain" },
+  "editor": { "tool": "editor", "image": "source.jpg", "mask": "mask.png", "pipeline": { "crop": [0, 0, 1, 1], "source": "darkness", "…": "…" } }
 }
 ```
 
-The `editor` block records how the maps were made, so the editor can re-open the composition. The site never reads it.
-
-The site loads compositions by URL, and the director's `nextComposition()` cycles through an ordered list of them.
+The `editor` block records how the maps were made, so the editor can reopen the composition exactly. The site never reads it. A composition without `editor.tool === "editor"` (baked before the editor existed) opens from its density map, as a `map` source. Its placement, dots and credit are kept.
 
 ## Lifecycle and policies
 
