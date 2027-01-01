@@ -1,5 +1,5 @@
 ---
-title: Lorem ipsum dolor sit amet
+title: To be added
 date: 2026-11-02
 ---
 

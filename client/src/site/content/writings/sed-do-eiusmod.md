@@ -1,5 +1,5 @@
 ---
-title: Sed do eiusmod tempor
+title: To be added
 date: 2026-05-07
 ---
 

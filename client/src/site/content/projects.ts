@@ -16,7 +16,7 @@ export type Project = {
 export const PROJECTS: Project[] = [
   {
     slug: 'lorem',
-    name: 'Lorem',
+    name: 'To be added',
     year: '2026',
     role: 'Lorem ipsum',
     summary: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit.',
@@ -29,7 +29,7 @@ export const PROJECTS: Project[] = [
   },
   {
     slug: 'ipsum',
-    name: 'Ipsum',
+    name: 'To be added',
     year: '2025',
     role: 'Dolor sit',
     summary: 'Excepteur sint occaecat cupidatat non proident.',
@@ -41,7 +41,7 @@ export const PROJECTS: Project[] = [
   },
   {
     slug: 'dolor',
-    name: 'Dolor',
+    name: 'To be added',
     year: '2025',
     role: 'Amet consectetur',
     summary: 'Nemo enim ipsam voluptatem quia voluptas sit aspernatur.',
@@ -53,7 +53,7 @@ export const PROJECTS: Project[] = [
   },
   {
     slug: 'sit-amet',
-    name: 'Sit Amet',
+    name: 'To be added',
     year: '2024',
     role: 'Adipiscing',
     summary: 'Quis autem vel eum iure reprehenderit qui in ea voluptate.',
@@ -65,7 +65,7 @@ export const PROJECTS: Project[] = [
   },
   {
     slug: 'consectetur',
-    name: 'Consectetur',
+    name: 'To be added',
     year: '2023',
     role: 'Elit sed',
     summary: 'Temporibus autem quibusdam et aut officiis debitis.',

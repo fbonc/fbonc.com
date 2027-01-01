@@ -1,5 +1,5 @@
 ---
-title: Consectetur adipiscing elit
+title: To be added
 date: 2026-08-19
 ---
 

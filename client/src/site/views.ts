@@ -80,7 +80,7 @@ export function workRail(focus: number): string {
         <div class="project-more"${on ? '' : ' aria-hidden="true"'}>
           <div>
             ${description}
-            <p class="project-meta">${escape(p.role)}${links ? ` · ${links}` : ''}</p>
+            ${p.role || links ? `<p class="project-meta">${[escape(p.role), links].filter(Boolean).join(' · ')}</p>` : ''}
           </div>
         </div>
       </li>`;
@@ -95,7 +95,7 @@ export function workRail(focus: number): string {
 
 export function articleHtml(w: Writing): string {
   return `
-    <p class="article-meta">${formatDate(w.date)}</p>
+    ${w.date ? `<p class="article-meta">${formatDate(w.date)}</p>` : ''}
     <h1>${escape(w.title)}</h1>
     <div class="article-body">${w.html}</div>
   `;

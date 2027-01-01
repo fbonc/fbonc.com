@@ -1,5 +1,5 @@
 ---
-title: Duis aute irure dolor
+title: To be added
 date: 2025-10-28
 ---
 
