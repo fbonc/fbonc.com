@@ -280,8 +280,9 @@ stageBox.addEventListener('click', () => {
 // ----- Input -----
 
 /**
- * One rule everywhere: a key or a scroll finishes the particle transitions in flight; clicks never do. Keys are caught
- * before the site's own handlers, so a key that starts a transition finishes the last one, not its own.
+ * One rule everywhere: a key or a scroll finishes any text still forming from particles; clicks never do, and images
+ * and objects always form at their own pace. Keys are caught before the site's own handlers, so a key that starts a
+ * transition finishes the last one, not its own.
  */
 function hurry(): void {
   hurried = true;
@@ -397,11 +398,10 @@ async function intro(route: Route, stage: Stage): Promise<void> {
   }
   skipIntro = undefined;
 
-  // Skipped: text not yet formed shows at once, and the first image lands fast.
+  // Skipped: text not yet formed shows at once; the first image forms as usual.
   if (skipping) {
     for (const { el } of rest) if (el.style.opacity === '0') el.style.opacity = '';
     showGallery();
-    stage.hurry();
   }
 }
 

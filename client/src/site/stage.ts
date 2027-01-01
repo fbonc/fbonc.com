@@ -42,10 +42,6 @@ export const INTRO_LAYERS = ['name', 'about', 'index'] as const;
 const NAME_FORM: Arrive = { ...FORM, speed: 420, brake: 900, stagger: 1.1, wander: 60 };
 const NAME_ARRIVAL = { frac: 0.97, timeoutMs: 4000 };
 
-/** A formation the reader has hurried: every particle heads straight in and lands fast. */
-const RUSH: Arrive = { ...FORM, speed: 3200, brake: 8000, stagger: 0, curve: 6, wander: 0 };
-const rush = () => ({ actions: [{ behavior: RUSH, blendMs: 80 }] });
-
 /** An image's new particles condense out of a loose cloud around it, rather than slipping in past an edge. */
 const IMAGE_FORM: Arrive = { ...FORM, appear: 280 };
 
@@ -173,7 +169,7 @@ export class Stage {
             { behavior: IMAGE_FORM, blendMs: 150 },
             { run: () => this.opts.onCaption(this.director.composition('stage', { list: 'gallery' })) },
           ],
-          on: { arrived: 'galleryHold', timeout: 'galleryHold', 'custom:hurry': rush, ...toObject, ...toHidden },
+          on: { arrived: 'galleryHold', timeout: 'galleryHold', ...toObject, ...toHidden },
         },
         galleryHold: {
           enter: [
@@ -185,7 +181,7 @@ export class Stage {
 
         burst: {
           enter: [{ behavior: BURST }, { run: () => this.opts.onCaption(undefined) }],
-          on: { [`after:${BURST_MS}`]: () => this.next, 'custom:hurry': () => this.next, ...toGallery, ...toObject, ...toHidden },
+          on: { [`after:${BURST_MS}`]: () => this.next, ...toGallery, ...toObject, ...toHidden },
         },
 
         object: {
@@ -195,7 +191,7 @@ export class Stage {
             { run: () => this.assignObject() },
             { behavior: FORM, blendMs: 150 },
           ],
-          on: { 'custom:hurry': rush, ...toGallery, ...toObject, ...toHidden },
+          on: { ...toGallery, ...toObject, ...toHidden },
         },
 
         // An article takes what it needs from these while they burst; the rest leave.
@@ -273,13 +269,9 @@ export class Stage {
     }
   }
 
-  /**
-   * The reader scrolled or pressed a key: every transition in flight finishes now. Text in formation shows
-   * at once, a forming image or object lands fast, and a burst between images goes straight on to the next.
-   */
+  /** The reader scrolled or pressed a key: text in formation shows at once. Images and objects keep their pace. */
   hurry(): void {
     for (const name of this.layers.keys()) this.director.send(`${name}:hurry`);
-    this.whenReady(() => this.director.send('hurry'));
   }
 
   /** Lets go of text captured with `text(…, { capture: true })` that won't form anything new. */
