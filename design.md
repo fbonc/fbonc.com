@@ -113,7 +113,7 @@ type Arrive = { type: 'arrive' /* … */ };
 | `recruit` | Add n members taken from other troupes in order; the rest are new particles, entering from offscreen where the troupe's behavior places them | Membership. A burst from a click needs particles and no figure |
 | `release` | n members (default all) leave by an exit behavior; their slots become free once they're out of view | Membership. Shrinks a troupe or ends a handoff; the troupe stays reusable. Takes a behavior because leaving particles have no troupe whose behavior could move them |
 | `assign` | Give every member one target sampled from a figure, matched by curve order | Targets. The one expensive operation; it changes neither membership nor motion |
-| `setBehavior` | Change how the troupe moves | Motion. `explode`, `leave` and `oscillate` ignore targets; `arrive` and `relax` use them |
+| `setBehavior` | Change how the troupe moves | Motion. `explode` and `leave` ignore targets; `arrive` and `relax` use them |
 | `on` | Subscribe to `arrived` / `converged` / `timeout` / device events | The only route for information back to the director, which keeps it GPU-blind |
 
 **Cut from the earlier draft**
@@ -123,7 +123,7 @@ type Arrive = { type: 'arrive' /* … */ };
 - `registerFilter`, the filter chain and the tone curve: image processing is authoring, so it belongs to the editor. The engine takes final maps; see Figure and parameter types.
 - The count argument on `release`: restored once membership became its own concern.
 - `registerBehavior`, behavior handles and behaviors as WGSL plugins: nothing injects shader code at runtime, so behaviors are a vocabulary in the contract that every backend implements. The host names a behavior and passes typed params; it never sees WGSL. Live WGSL editing, if ever needed, is a backend feature.
-- `setAmbient` and the ambient population: unowned particles are free slots, neither simulated nor drawn. Background particles are an ordinary troupe running a behavior without targets, such as `oscillate`.
+- `setAmbient` and the ambient population: unowned particles are free slots, neither simulated nor drawn. Background particles would be an ordinary troupe running a behavior without targets.
 - Spawn origins (rect, disc, figure): particles never visibly appear, and where a new particle starts belongs to how it moves, so each behavior places its own new particles. Entering one way and settling into another is a troupe changing behavior over time, or newcomers recruited through a second troupe.
 
 **Also cut:** `impulse`. A kick is now a behavior (`explode`) that applies its Δv on its first substep, so kicks are as open-ended as any other behavior, and the contract loses a method and a closed enum.
@@ -222,12 +222,12 @@ The overshoot parameter o ∈ \[0, 1\] caps the braking force for particles arri
   - `stagger`: delays each particle's start. Targets are matched in curve order, so a particle's target index says where it sits along the figure; delaying by it sweeps the figure in as if drawn, nearly for free. Delaying by distance instead sends a wave out from the centre.
   - `color` and `size`, as in every behavior.
 - **Other target-aware behaviors**, when params aren't enough: `orbit` around the target, a flow that follows curl noise while pulled toward its target, `relax` for stipples. Each is one more file in `shaders/behaviors/`. The braking envelope lives in a shared helper, `seek_target()` in `shaders/lib/`, so every target-aware behavior lands cleanly and adds only its own character on top.
-- **Sequencing.** `setBehavior` with `blendMs` chains them: `explode`, then a slow `oscillate`, then `arrive`; or a loose arrive that switches to a tight one near the end. Switch blending keeps every handoff smooth.
+- **Sequencing.** `setBehavior` with `blendMs` chains them: `explode`, then `leave` for the ones not needed, then `arrive`; or a loose arrive that switches to a tight one near the end. Switch blending keeps every handoff smooth.
 
 **Changing the motion during the flight.** A behavior runs every step with the particle's full state, so arrive can move a particle differently early, mid-flight and near landing. What it needs is each particle's progress: distance alone doesn't say whether a particle is early or late in its flight, since every particle starts at a different distance. So the match step also records the distance at the moment of matching in the particle's target entry, and the behavior computes `progress = 1 − d / startDistance`, from 0 at the start to 1 at landing, per particle. Time since the switch (`ctx.sinceSwitch`) and the place along the figure (`order`) are there too.
 
 - **Params shaped by progress** (first). A style param gets a shape over the flight instead of one value: `wander` peaks mid-flight and is zero at landing, so the flight is loose and the landing precise; `swirl` is strong early and straightens out near the target; speed ramps up, cruises, then hands over to braking. In the shader each term is scaled by a small curve of progress, e.g. `sin(π · progress)` for a mid-flight peak, set from params like `wander: 0.4, wanderPeak: 0.5`.
-- **A behavior inside arrive** (later). `arrive({ via: { type: 'oscillate', speed: 60 }, handoff: 0.7 })` moves like oscillate for the first 70% of the flight, then blends into the landing, so any non-target behavior becomes an en-route style without a new target-aware behavior for each. WGSL forbids recursion, so arrive can't call `dispatch` (which calls arrive); it needs a second, smaller switch over the behaviors that don't use targets. The nested behavior's params share the row's 64 floats.
+- **A behavior inside arrive** (later). `arrive({ via: { type: 'explode', speed: 60 }, handoff: 0.7 })` moves like explode for the first 70% of the flight, then blends into the landing, so any non-target behavior becomes an en-route style without a new target-aware behavior for each. WGSL forbids recursion, so arrive can't call `dispatch` (which calls arrive); it needs a second, smaller switch over the behaviors that don't use targets. The nested behavior's params share the row's 64 floats.
 
 This differs from sequencing with `setBehavior`, which switches a whole troupe at once, on a CPU timer. Progress-based control changes each particle's motion at its own point in its flight, so a particle that started close lands while a far one is still mid-flight.
 
@@ -239,7 +239,7 @@ This differs from sequencing with `setBehavior`, which switches a whole troupe a
 
 **Behaviors**
 
-The vocabulary is part of the contract: core declares each behavior's name and params, and every backend implements all of them. Its defaults are part of what it means, so they live in core too (`BEHAVIOR_DEFAULTS`, the one value core holds besides types); color and size have none, since left out they mean keep. Adding a behavior is a type and its defaults in core, a WGSL file, a dispatch case and a dispatch id in `state/troupeTable.ts`; the compiler checks that the defaults cover every param but the look, that every behavior has an id, and that its WGSL params struct has the same fields as its core type. Appearance is a behavior's output like acceleration: it may set a fixed color and size from its params, compute them from position, speed or time, or leave them alone. Besides the vocabulary, the engine has a fallback, −k·v, for a troupe with no behavior set. Every behavior also places its own new particles, through an `enter` function: leave and oscillate anywhere around the view, arrive (later) past the edge nearest each target.
+The vocabulary is part of the contract: core declares each behavior's name and params, and every backend implements all of them. Its defaults are part of what it means, so they live in core too (`BEHAVIOR_DEFAULTS`, the one value core holds besides types); color and size have none, since left out they mean keep. Adding a behavior is a type and its defaults in core, a WGSL file, a dispatch case and a dispatch id in `state/troupeTable.ts`; the compiler checks that the defaults cover every param but the look, that every behavior has an id, and that its WGSL params struct has the same fields as its core type. Appearance is a behavior's output like acceleration: it may set a fixed color and size from its params, compute them from position, speed or time, or leave them alone. Besides the vocabulary, the engine has a fallback, −k·v, for a troupe with no behavior set. Every behavior also places its own new particles, through an `enter` function: leave anywhere around the view, arrive past the edge nearest each target, or, with `appear`, in a loose square around it, fading in.
 
 | Behavior | Acceleration | Typical use |
 | --- | --- | --- |
@@ -249,7 +249,6 @@ The vocabulary is part of the contract: core declares each behavior's name and p
 | `attract` | Toward a point with falloff, plus drag | Implosion |
 | `leave` | Toward the nearest edge and out; keeps appearance | The default exit |
 | `relax` | Soft `arrive` toward the particle's live Voronoi centroid, plus short-range separation for particles that lost their cell | Held stipples |
-| `oscillate` | Kuramoto oscillators: each particle pulses at its own rate, and its phase is pulled toward the neighbourhood's mean phase, read from a phase field that a pass averages into a grid each frame. A machine current pins phases to one fast clock where it runs, and those particles slide all one way. The pulse sets size and brightness; the motion is a gentle flow | The entry field |
 
 ## Behavior ABI (WebGPU backend)
 
@@ -445,7 +444,7 @@ type Action =
 3. **Routing.** Engine events go to the track that owns the troupe. DOM and custom events go to every track whose current state lists that trigger. Events nothing listens for are dropped.
 4. **Handlers.** A handler returns a target state name, or `{ goto, actions }`. Its actions run after `exit` and before the target's `enter`. Without `goto`, its actions run in place. A handler that throws is logged, and the track stays in its state.
 5. **Layout changes.** On `layoutChanged` for a bound element, the director re-samples every `text` figure built from it. If the troupe's last `assign` used that figure, it re-assigns with the same options, rematching from live positions.
-6. **Reduced motion.** With `prefers-reduced-motion`, a `behavior` action whose behavior is `explode` or `attract` is skipped, `oscillate` slows, and `arrive` runs with a very short blend so formations snap into place over a crossfade.
+6. **Reduced motion.** With `prefers-reduced-motion`, a `behavior` action whose behavior is `explode` or `attract` is skipped, and `arrive` runs with a very short blend so formations snap into place over a crossfade.
 
 **Example: the stipple gallery**
 
@@ -614,7 +613,7 @@ These apply to every troupe, and none of them changes the contract.
 
 | Situation | Policy |
 | --- | --- |
-| Unclaimed particles | There are none: a slot is free or holds a troupe member. A page that wants background particles gives them a troupe running `oscillate`, as the entry field does, and other tracks recruit from it before spawning |
+| Unclaimed particles | There are none: a slot is free or holds a troupe member. A page that wants background particles gives them a troupe of their own, and other tracks recruit from it before spawning |
 | `prefers-reduced-motion` | The director skips phase lists. Formations appear by crossfading in place with zero velocity, and handoffs happen immediately |
 | Tab hidden | `frame` stops with requestAnimationFrame. On return, the timestep accumulator resets, so no substeps pile up |
 | GPU device lost | The engine re-requests the device, rebuilds buffers and pipelines, and re-creates figures from the sources it kept. On `deviceRestored`, the director replays each troupe's current size, last assignment and behavior; particles spawn back. No snapshots |

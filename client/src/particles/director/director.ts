@@ -280,8 +280,6 @@ export class Director {
         return undefined;
       case 'arrive':
         return { ...b, stagger: 0, swirl: 0, wander: 0 };
-      case 'oscillate':
-        return { ...b, machineSpeed: 0, speed: (b.speed ?? 14) * 0.2 };
       default:
         return b;
     }

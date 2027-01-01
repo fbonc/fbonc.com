@@ -8,8 +8,6 @@ struct Frame {
   leaveTimeout: f32,   // seconds; see LEAVE_TIMEOUT in state/troupeTable.ts
   leaveFade: f32,      // seconds; see LEAVE_FADE
   view: vec2f,         // viewport size, CSS px
-  fieldDims: vec2u,    // the phase field's cells
-  fieldCell: f32,      // CSS px per field cell
 }
 
 // Seconds for acceleration to follow what a behavior asks for: smooths every change of force.
@@ -28,19 +26,6 @@ const ACCEL_TAU: f32 = 0.05;
 @group(0) @binding(6) var<storage, read_write> targets: array<Target>;
 @group(0) @binding(7) var<storage, read> figures: array<Figure, FIGURE_COUNT>;
 @group(0) @binding(8) var<storage, read_write> states: array<vec2f>;
-@group(0) @binding(9) var<storage, read_write> fieldSums: array<atomic<i32>>;
-@group(0) @binding(10) var<storage, read> field: array<vec4f>;
-
-fn field_cell(pos: vec2f) -> u32 {
-  let c = clamp(vec2i(floor(pos / F.fieldCell)), vec2i(0), vec2i(F.fieldDims) - 1);
-
-  return u32(c.y) * F.fieldDims.x + u32(c.x);
-}
-
-// Part of the behavior ABI: the mean phase vector around pos, from last frame (see shaders/field.wgsl).
-fn local_field(pos: vec2f) -> vec2f {
-  return field[field_cell(pos)].xy;
-}
 
 // Each workgroup totals its own particles first, so the buffer above gets one add per row instead of one per particle.
 var<workgroup> workgroupCounts: array<atomic<u32>, 2 * TROUPE_COUNT>;
@@ -60,7 +45,6 @@ fn dispatch(behavior: u32, particle: Particle, ctx: Ctx, troupeIndex: u32) -> Ou
     case 2u: { return arrive(particle, ctx, arrive_params(troupeIndex)); }
     case 3u: { return relax(particle, ctx, relax_params(troupeIndex)); }
     case 4u: { return explode(particle, ctx, explode_params(troupeIndex)); }
-    case 5u: { return oscillate(particle, ctx, oscillate_params(troupeIndex)); }
     default: { return behavior_fallback(particle, ctx); }
   }
 }
@@ -72,7 +56,6 @@ fn dispatch_enter(behavior: u32, particle: Particle, ctx: Ctx, troupeIndex: u32,
     case 2u: { return arrive_enter(particle, ctx, arrive_params(troupeIndex), r); }
     case 3u: { return relax_enter(particle, ctx, relax_params(troupeIndex), r); }
     case 4u: { return explode_enter(particle, ctx, explode_params(troupeIndex), r); }
-    case 5u: { return oscillate_enter(particle, ctx, oscillate_params(troupeIndex), r); }
     default: { return around_view(ctx.view, r); }
   }
 }
@@ -198,7 +181,6 @@ fn update_particle(i: u32) -> Counted {
 
   var arrived = (flags & F_ARRIVED) != 0u;
   var lookRate = 0.0;
-  var splatPhase = false;
 
   for (var step = 0u; step < F.steps; step++) {
     let now = F.time + f32(step) * F.dt;
@@ -245,14 +227,6 @@ fn update_particle(i: u32) -> Counted {
       arrived = o.arrived;
     }
     lookRate = o.lookRate;
-    splatPhase = (o.writes & WRITE_PHASE) != 0u;
-  }
-
-  if (splatPhase) {
-    let k = field_cell(particle.pos) * 3u;
-    atomicAdd(&fieldSums[k], i32(cos(state.x) * FIELD_FIXED));
-    atomicAdd(&fieldSums[k + 1u], i32(sin(state.x) * FIELD_FIXED));
-    atomicAdd(&fieldSums[k + 2u], i32(FIELD_FIXED));
   }
 
   flags = select(flags & ~F_ARRIVED, flags | F_ARRIVED, arrived);

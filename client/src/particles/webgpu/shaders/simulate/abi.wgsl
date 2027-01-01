@@ -41,7 +41,6 @@ const WRITE_COLOR: u32 = 1u;
 const WRITE_SIZE: u32 = 2u;
 const WRITE_STATE: u32 = 4u;
 const WRITE_ARRIVED: u32 = 8u;   // o.arrived is this step's arrival test
-const WRITE_PHASE: u32 = 16u;    // state.x is a phase, added to the field neighbors read through local_field
 
 // Sets o's color and size targets, except one packed as keep (negative).
 fn with_look(o: Out, color: vec4f, size: f32) -> Out {

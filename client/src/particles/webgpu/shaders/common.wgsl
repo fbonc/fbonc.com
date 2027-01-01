@@ -57,8 +57,6 @@ const TROUPE_COUNT: u32 = 64u;
 
 const NO_BEHAVIOR: u32 = 0xffffu;
 
-// The phase field's sums are fixed point, so the simulate pass can add with integer atomics.
-const FIELD_FIXED: f32 = 256.0;
 const NO_FIGURE: u32 = 0xffffffffu;
 const FIGURE_COUNT: u32 = 32u;
 

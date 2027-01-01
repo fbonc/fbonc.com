@@ -193,12 +193,10 @@ export type Frame = {
   leaveTimeout: number;
   leaveFade: number;
   view: readonly [number, number];
-  fieldDims: readonly [number, number];
-  fieldCell: number;
 };
 
 export const FRAME = {
-  size: 56,
+  size: 40,
   offsets: {
     time: 0,
     dt: 4,
@@ -209,8 +207,6 @@ export const FRAME = {
     leaveTimeout: 24,
     leaveFade: 28,
     view: 32,
-    fieldDims: 40,
-    fieldCell: 48,
   },
 } as const;
 
@@ -225,9 +221,6 @@ export function writeFrame(view: DataView, byteOffset: number, values: Frame): v
   view.setFloat32(byteOffset + 28, values.leaveFade, true);
   view.setFloat32(byteOffset + 32, values.view[0], true);
   view.setFloat32(byteOffset + 36, values.view[1], true);
-  view.setUint32(byteOffset + 40, values.fieldDims[0], true);
-  view.setUint32(byteOffset + 44, values.fieldDims[1], true);
-  view.setFloat32(byteOffset + 48, values.fieldCell, true);
 }
 
 export type Op = {
@@ -348,22 +341,6 @@ export function writeLloyd(view: DataView, byteOffset: number, values: Lloyd): v
   view.setFloat32(byteOffset + 28, values.halfSize[1], true);
   view.setFloat32(byteOffset + 32, values.rate, true);
   view.setFloat32(byteOffset + 36, values.time, true);
-}
-
-export type FieldGrid = {
-  dims: readonly [number, number];
-};
-
-export const FIELD_GRID = {
-  size: 8,
-  offsets: {
-    dims: 0,
-  },
-} as const;
-
-export function writeFieldGrid(view: DataView, byteOffset: number, values: FieldGrid): void {
-  view.setUint32(byteOffset + 0, values.dims[0], true);
-  view.setUint32(byteOffset + 4, values.dims[1], true);
 }
 
 export type View = {
@@ -498,57 +475,6 @@ export function writeLeaveParams(view: DataView, byteOffset: number, values: Lea
   view.setFloat32(byteOffset + 4, values.brake, true);
 }
 
-export type OscillateParams = {
-  frequency: number;
-  spread: number;
-  coupling: number;
-  lag: number;
-  machine: number;
-  machineFrequency: number;
-  machineSpeed: number;
-  patchiness: number;
-  speed: number;
-  pulse: number;
-  color: readonly [number, number, number, number];
-  size: number;
-};
-
-export const OSCILLATE_PARAMS = {
-  size: 80,
-  offsets: {
-    frequency: 0,
-    spread: 4,
-    coupling: 8,
-    lag: 12,
-    machine: 16,
-    machineFrequency: 20,
-    machineSpeed: 24,
-    patchiness: 28,
-    speed: 32,
-    pulse: 36,
-    color: 48,
-    size: 64,
-  },
-} as const;
-
-export function writeOscillateParams(view: DataView, byteOffset: number, values: OscillateParams): void {
-  view.setFloat32(byteOffset + 0, values.frequency, true);
-  view.setFloat32(byteOffset + 4, values.spread, true);
-  view.setFloat32(byteOffset + 8, values.coupling, true);
-  view.setFloat32(byteOffset + 12, values.lag, true);
-  view.setFloat32(byteOffset + 16, values.machine, true);
-  view.setFloat32(byteOffset + 20, values.machineFrequency, true);
-  view.setFloat32(byteOffset + 24, values.machineSpeed, true);
-  view.setFloat32(byteOffset + 28, values.patchiness, true);
-  view.setFloat32(byteOffset + 32, values.speed, true);
-  view.setFloat32(byteOffset + 36, values.pulse, true);
-  view.setFloat32(byteOffset + 48, values.color[0], true);
-  view.setFloat32(byteOffset + 52, values.color[1], true);
-  view.setFloat32(byteOffset + 56, values.color[2], true);
-  view.setFloat32(byteOffset + 60, values.color[3], true);
-  view.setFloat32(byteOffset + 64, values.size, true);
-}
-
 export type RelaxParams = {
   speed: number;
   brake: number;
@@ -578,6 +504,5 @@ export const writeParams = {
   arrive: writeArriveParams,
   explode: writeExplodeParams,
   leave: writeLeaveParams,
-  oscillate: writeOscillateParams,
   relax: writeRelaxParams,
 } as const;

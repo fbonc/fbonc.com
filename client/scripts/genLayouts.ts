@@ -10,7 +10,7 @@ const SHADERS_DIR = join(import.meta.dirname, '../src/particles/webgpu/shaders')
 const OUTPUT_FILE = join(SHADERS_DIR, 'layouts.ts');
 
 /** Structs the CPU writes or sizes buffers by; every behaviors/<name>.wgsl adds its <Name>Params. */
-const CPU_WRITTEN_STRUCTS = ['Motion', 'Look', 'Ctrl', 'Troupe', 'Target', 'Figure', 'Frame', 'Op', 'Job', 'Lloyd', 'FieldGrid', 'View'];
+const CPU_WRITTEN_STRUCTS = ['Motion', 'Look', 'Ctrl', 'Troupe', 'Target', 'Figure', 'Frame', 'Op', 'Job', 'Lloyd', 'View'];
 
 // ----- Reading the WGSL -----
 
