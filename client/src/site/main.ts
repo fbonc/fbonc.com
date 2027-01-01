@@ -37,14 +37,14 @@ applyTheme(THEMES[themeName]);
 
 type Route =
   | { view: 'home' }
-  | { view: 'writings'; slug?: string }  // none while there are no writings
+  | { view: 'writings'; slug: string }
   | { view: 'work'; focus: number };
 
 function parse(path: string): Route {
   const [, section, slug] = path.split('/');
   if (section === 'writings') {
     // Writing always has one open: the one asked for, or else the newest.
-    return { view: 'writings', slug: WRITINGS.some((w) => w.slug === slug) ? slug : WRITINGS[0]?.slug };
+    return { view: 'writings', slug: WRITINGS.some((w) => w.slug === slug) ? slug : WRITINGS[0].slug };
   }
   if (section === 'work') {
     return { view: 'work', focus: Math.max(0, PROJECTS.findIndex((p) => p.slug === slug)) };
@@ -126,7 +126,7 @@ async function show(route: Route): Promise<void> {
   current = route;
 
   document.title = titleFor(route);
-  stageEl.classList.toggle('is-turnable', route.view === 'work' && !!stage && PROJECTS.length > 0);
+  stageEl.classList.toggle('is-turnable', route.view === 'work' && !!stage);
 
   if (route.view === 'work') {
     const closing = closeArticle();
@@ -136,32 +136,23 @@ async function show(route: Route): Promise<void> {
       await setRail('work', workRail(route.focus));
     }
     await closing;
-    if (PROJECTS.length) showProject(route.focus);
-    else showGallery();
+    showProject(route.focus);
     stage?.releaseText('page');
     return;
   }
 
   if (route.view === 'writings') {
-    const slug = route.slug;
-    if (slug === undefined) {
-      await Promise.all([closeArticle(), setRail('writings', writingsRail(''))]);
-      showGallery();
-      stage?.releaseText('page');
-      return;
-    }
-
     if (previous?.view === 'writings') {
       for (const a of rail.querySelectorAll<HTMLAnchorElement>('.row')) {
-        const on = a.pathname === `/writings/${slug}`;
+        const on = a.pathname === `/writings/${route.slug}`;
         if (on) a.setAttribute('aria-current', 'page');
         else a.removeAttribute('aria-current');
       }
     } else {
-      await setRail('writings', writingsRail(slug));
+      await setRail('writings', writingsRail(route.slug));
     }
 
-    await openArticle(slug);
+    await openArticle(route.slug);
     return;
   }
 
@@ -172,11 +163,8 @@ async function show(route: Route): Promise<void> {
 
 function titleFor(route: Route): string {
   const name = 'Felipe Bonchristiano';
-  if (route.view === 'work') return `${PROJECTS[route.focus] ? `${PROJECTS[route.focus].name} — ` : ''}Notable Work — ${name}`;
-  if (route.view === 'writings') {
-    const writing = WRITINGS.find((w) => w.slug === route.slug);
-    return `${writing ? writing.title : 'Writing'} — ${name}`;
-  }
+  if (route.view === 'work') return `${PROJECTS[route.focus].name} — Notable Work — ${name}`;
+  if (route.view === 'writings') return `${WRITINGS.find((w) => w.slug === route.slug)!.title} — ${name}`;
   return name;
 }
 
@@ -292,7 +280,7 @@ addEventListener('keydown', (e) => {
 
   if (current?.view === 'work') {
     const step = e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0;
-    if (step && PROJECTS.length) {
+    if (step) {
       e.preventDefault();
       const next = (current.focus + step + PROJECTS.length) % PROJECTS.length;
       navigate(`/work/${PROJECTS[next].slug}`, true);

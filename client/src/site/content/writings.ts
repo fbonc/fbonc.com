@@ -20,7 +20,7 @@ function parse(path: string, raw: string): Writing {
   };
 }
 
-/** Every .md file in ./writings, newest first. None yet: the Writing page says so until there are. */
+/** Newest first. */
 export const WRITINGS: Writing[] = Object.entries(files)
   .map(([path, raw]) => parse(path, raw))
   .sort((a, b) => b.date.localeCompare(a.date));
