@@ -73,6 +73,9 @@ addEventListener('popstate', () => void show(parse(location.pathname)));
 
 let stage: Stage | undefined;
 
+/** Whether the reader has hurried since the last navigation; formations that start before the next one run hurried. */
+let hurried = false;
+
 /**
  * Particles form the region's text, then hand off to it. Hidden right away, so the new text never flashes before
  * the particles arrive; it lays out with the final fonts before its glyphs are sampled.
@@ -84,6 +87,7 @@ async function draw(region: string, el: HTMLElement, opts: { viewMargin?: number
   await document.fonts.ready;
   await nextFrame();
   await stage.text(region, el, opts);
+  if (hurried) stage.hurry();
 }
 
 // ----- Views -----
@@ -122,6 +126,7 @@ async function setRail(view: Route['view'], html: string): Promise<void> {
 }
 
 async function show(route: Route): Promise<void> {
+  hurried = false;
   const previous = current;
   current = route;
 
@@ -274,6 +279,20 @@ stageBox.addEventListener('click', () => {
 
 // ----- Input -----
 
+/**
+ * One rule everywhere: a key or a scroll finishes the particle transitions in flight; clicks never do. Keys are caught
+ * before the site's own handlers, so a key that starts a transition finishes the last one, not its own.
+ */
+function hurry(): void {
+  hurried = true;
+  skipIntro?.();
+  stage?.hurry();
+}
+
+addEventListener('keydown', (e) => !e.metaKey && !e.ctrlKey && hurry(), { capture: true });
+addEventListener('wheel', hurry, { passive: true });
+addEventListener('touchmove', hurry, { passive: true });
+
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if ((e.target as Element).closest('input, textarea, select')) return;
@@ -345,12 +364,14 @@ function nextFrame(): Promise<void> {
 // ----- Intro -----
 
 const INTRO_SEEN = 'intro-seen';
-const SKIP_EVENTS = ['keydown', 'pointerdown', 'wheel', 'touchmove'] as const;
 const INTRO_BEAT_MS = 350;
+
+/** Set while the intro plays; hurrying calls it to skip to the end. */
+let skipIntro: (() => void) | undefined;
 
 /**
  * Once a session, on landing at home: particles form the name, then the rest of the page as the first image forms.
- * Any key, click or scroll skips to the end.
+ * Hurrying skips to the end.
  */
 async function intro(route: Route, stage: Stage): Promise<void> {
   current = route;
@@ -362,10 +383,8 @@ async function intro(route: Route, stage: Stage): Promise<void> {
   const [name, ...rest] = INTRO_LAYERS.map((layer) => ({ layer, el: rail.querySelector<HTMLElement>(`.${layer}`)! }));
   for (const { el } of rest) el.style.opacity = '0';
 
-  let skip = () => {};
-  const skipped = new Promise<true>((resolve) => (skip = () => resolve(true)));
+  const skipped = new Promise<true>((resolve) => (skipIntro = () => resolve(true)));
   const unlessSkipped = (p: Promise<unknown>) => Promise.race([p.then(() => false), skipped]);
-  for (const type of SKIP_EVENTS) addEventListener(type, skip, { passive: true });
 
   await draw(name.layer, name.el);
   // The name forms, then holds alone for a beat.
@@ -376,14 +395,13 @@ async function intro(route: Route, stage: Stage): Promise<void> {
     showGallery();
     skipping = await unlessSkipped(Promise.all(rest.map(({ layer }) => stage.formed(layer))));
   }
-  for (const type of SKIP_EVENTS) removeEventListener(type, skip);
+  skipIntro = undefined;
 
+  // Skipped: text not yet formed shows at once, and the first image lands fast.
   if (skipping) {
-    for (const { layer, el } of [name, ...rest]) {
-      stage.hurry(layer);
-      if (el.style.opacity === '0') el.style.opacity = '';
-    }
+    for (const { el } of rest) if (el.style.opacity === '0') el.style.opacity = '';
     showGallery();
+    stage.hurry();
   }
 }
 
