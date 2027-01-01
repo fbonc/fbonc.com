@@ -12,7 +12,7 @@ export const PERSON = {
   ],
 
   links: [
-    { label: 'LinkedIn', href: 'https://www.linkedin.com/fbonc' },
+    { label: 'LinkedIn', href: 'https://www.linkedin.com/in/fbonc' },
     { label: 'X', href: 'https://x.com/fboncc' },
     { label: 'GitHub', href: 'https://github.com/fbonc' },
     { label: 'Email', href: 'mailto:felipe.bonchristiano@outlook.com' },
