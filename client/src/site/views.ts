@@ -49,7 +49,17 @@ function header(title: string): string {
     <h2 class="section-title" data-rise>${title}</h2>`;
 }
 
+/** What a section shows while it has nothing in it. */
+function toBeAdded(title: string): string {
+  return stagger(`
+    ${header(title)}
+    <p class="empty" data-rise>To be added</p>
+  `);
+}
+
 export function writingsRail(current: string): string {
+  if (!WRITINGS.length) return toBeAdded('Writing');
+
   const items = WRITINGS.map((w) => `
     <li>
       <a class="row" href="/writings/${w.slug}" data-link${w.slug === current ? ' aria-current="page"' : ''}>
@@ -65,6 +75,8 @@ export function writingsRail(current: string): string {
 }
 
 export function workRail(focus: number): string {
+  if (!PROJECTS.length) return toBeAdded('Notable Work');
+
   const items = PROJECTS.map((p, i) => {
     const links = (p.links ?? []).map((l) => `<a href="${l.href}" target="_blank" rel="noopener">${escape(l.label)}</a>`).join(', ');
     const description = p.description.map((d) => `<p>${escape(d)}</p>`).join('');
