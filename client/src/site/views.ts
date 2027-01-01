@@ -89,7 +89,7 @@ export function workRail(focus: number): string {
   return stagger(`
     ${header('Notable Work')}
     <ul class="rows" data-rise>${items}</ul>
-    <p class="hint" data-rise>↑ ↓ to browse, drag to turn</p>
+    <p class="hint" data-rise>${PROJECTS.length > 1 ? '↑ ↓ to browse, drag to turn' : 'drag to turn'}</p>
   `);
 }
 
