@@ -30,7 +30,6 @@
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  transition: background-color 500ms var(--ease-in-out), color 500ms var(--ease-in-out);
 }
 
 /* Only an article scrolls the page. */
