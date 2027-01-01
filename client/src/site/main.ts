@@ -7,7 +7,7 @@ import { GALLERY, THEME } from './config';
 import { PROJECTS } from './content/projects';
 import { WRITINGS } from './content/writings';
 import { fallbackGallery, fallbackObject } from './fallback';
-import { Stage } from './stage';
+import { INTRO_LAYERS, Stage } from './stage';
 import { THEMES, applyTheme, type ThemeName } from './themes';
 import { articleHtml, homeRail, workRail, writingsRail } from './views';
 
@@ -19,7 +19,6 @@ const stageEl = $('stage');
 const stageBox = $('stage-box');
 const caption = $('caption');
 const article = $('article');
-const entry = $('entry');
 const fallbackHost = $('fallback');
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -276,7 +275,7 @@ stageBox.addEventListener('click', () => {
 // ----- Input -----
 
 addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || !entry.hidden) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   if ((e.target as Element).closest('input, textarea, select')) return;
 
   if (current?.view === 'work') {
@@ -343,30 +342,57 @@ function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
-/** Waits for any key, click or tap on the entry. */
-function waitForEntry(): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      removeEventListener('keydown', onKey);
-      entry.removeEventListener('pointerup', done);
-      resolve();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.key === 'Tab') return;
-      done();
-    };
-    addEventListener('keydown', onKey);
-    entry.addEventListener('pointerup', done);
-  });
+// ----- Intro -----
+
+const INTRO_SEEN = 'intro-seen';
+const SKIP_EVENTS = ['keydown', 'pointerdown', 'wheel', 'touchmove'] as const;
+const INTRO_BEAT_MS = 350;
+
+/**
+ * Once a session, on landing at home: particles form the name, then the rest of the page as the first image forms.
+ * Any key, click or scroll skips to the end.
+ */
+async function intro(route: Route, stage: Stage): Promise<void> {
+  current = route;
+  document.title = titleFor(route);
+  rail.dataset.view = 'home';
+  rail.innerHTML = homeRail();
+  stage.relayout();
+
+  const [name, ...rest] = INTRO_LAYERS.map((layer) => ({ layer, el: rail.querySelector<HTMLElement>(`.${layer}`)! }));
+  for (const { el } of rest) el.style.opacity = '0';
+
+  let skip = () => {};
+  const skipped = new Promise<true>((resolve) => (skip = () => resolve(true)));
+  const unlessSkipped = (p: Promise<unknown>) => Promise.race([p.then(() => false), skipped]);
+  for (const type of SKIP_EVENTS) addEventListener(type, skip, { passive: true });
+
+  await draw(name.layer, name.el);
+  // The name forms, then holds alone for a beat.
+  let skipping = (await unlessSkipped(stage.formed(name.layer))) || (await unlessSkipped(wait(INTRO_BEAT_MS)));
+
+  if (!skipping) {
+    await Promise.all(rest.map(({ layer, el }) => draw(layer, el)));
+    showGallery();
+    skipping = await unlessSkipped(Promise.all(rest.map(({ layer }) => stage.formed(layer))));
+  }
+  for (const type of SKIP_EVENTS) removeEventListener(type, skip);
+
+  if (skipping) {
+    for (const { layer, el } of [name, ...rest]) {
+      stage.hurry(layer);
+      if (el.style.opacity === '0') el.style.opacity = '';
+    }
+    showGallery();
+  }
 }
 
 async function start(): Promise<void> {
-  const area = innerWidth * innerHeight;
   const route = parse(location.pathname);
   const params = new URLSearchParams(location.search);
 
-  // Every visit that lands on the home page starts with the entry; `?entry` forces it elsewhere, `?entry=0` skips it.
-  const wantsEntry = params.get('entry') !== '0' && (params.has('entry') || route.view === 'home');
+  // The first landing at home in a session plays the intro; `?intro` plays it again, `?intro=0` skips it.
+  const wantsIntro = route.view === 'home' && params.get('intro') !== '0' && (params.has('intro') || !sessionStorage.getItem(INTRO_SEEN));
 
   stage = await Stage.create($('particles'), {
     theme: THEMES[themeName],
@@ -378,23 +404,14 @@ async function start(): Promise<void> {
 
   stage?.load(PROJECTS);
 
-  if (stage && wantsEntry && !reducedMotion) {
-    entry.hidden = false;
-    entry.focus();
-    await stage.startEntry(Math.round(Math.min(110_000, Math.max(30_000, area / 13))));
-    await waitForEntry();
+  stage?.begin();
 
-    // The field falls into step for a moment, then the site forms out of it.
-    entry.classList.add('is-leaving');
-    stage.settleEntry();
-    await wait(1300);
-
-    entry.hidden = true;
-    await stage.finishEntry(() => show(route));
+  if (stage && wantsIntro && !reducedMotion) {
+    sessionStorage.setItem(INTRO_SEEN, '1');
+    await intro(route, stage);
     return;
   }
 
-  stage?.begin();
   await show(route);
 }
 

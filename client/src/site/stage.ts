@@ -36,42 +36,18 @@ const LEAVE: Behavior = { type: 'leave', speed: FORM.speed, brake: FORM.brake };
 /** A formation counts as formed, and starts to settle, once most of it has landed. */
 const ARRIVAL = { frac: 0.85, timeoutMs: 2000 };
 
+/** The intro's text layers: the name, then the rest of the home page. */
+export const INTRO_LAYERS = ['name', 'about', 'index'] as const;
+
+/** The intro's name: particles drift in slower and land in reading order, so the name writes itself. */
+const NAME_FORM: Arrive = { ...FORM, speed: 420, brake: 900, stagger: 1.1, wander: 60 };
+const NAME_ARRIVAL = { frac: 0.97, timeoutMs: 4000 };
+
+/** An image's new particles condense out of a loose cloud around it, rather than slipping in past an edge. */
+const IMAGE_FORM: Arrive = { ...FORM, appear: 280 };
+
 /** Particle text formed exactly over the real text, as the real text fades out under it. */
 const CAPTURE: Arrive = { ...FORM, stagger: 0, appear: 0.4, fade: 0.12 };
-
-function entryField(theme: Theme, machine: number): Behavior {
-  return {
-    type: 'oscillate',
-    frequency: 0.42,
-    spread: 0.16,
-    coupling: 2.4,
-    patchiness: 0.85,
-    machine,
-    machineFrequency: 1.55,
-    machineSpeed: 150,
-    speed: 12,
-    pulse: 0.9,
-    color: withAlpha(theme.particles.ink, 0.75),
-    size: 1.9,
-  };
-}
-
-/** Waves of shared rhythm: strong local coupling with a lag, so in-step regions travel; every beat still its own. */
-function settledField(theme: Theme): Behavior {
-  return {
-    type: 'oscillate',
-    frequency: 0.42,
-    spread: 0.1,
-    coupling: 7,
-    lag: 1.15,
-    patchiness: 0.15,
-    machine: 0,
-    speed: 9,
-    pulse: 0.8,
-    color: withAlpha(theme.particles.ink, 0.75),
-    size: 1.9,
-  };
-}
 
 function withAlpha([r, g, b]: readonly number[], a: number): [number, number, number, number] {
   return [r, g, b, a];
@@ -177,8 +153,8 @@ export class Stage {
       };
     }
 
-    // New members come from what's leaving the screen, the page or the entry field; the rest enter from offscreen.
-    const from = ['page', 'entry'];
+    // New members come from the article's text as it gives way; the rest enter from offscreen.
+    const from = ['page'];
     const toGallery = { 'custom:gallery': () => this.change(GALLERY.length ? 'galleryIn' : 'empty') };
     const toObject = {
       'custom:object': (e: { data?: unknown }) => {
@@ -201,7 +177,7 @@ export class Stage {
             { run: () => this.prepareNextImage() },
             { size: () => this.galleryCount, from, exit: LEAVE },
             { assign: { list: 'gallery', advance: true }, arrival: ARRIVAL },
-            { behavior: FORM, blendMs: 150 },
+            { behavior: IMAGE_FORM, blendMs: 150 },
             { run: () => this.opts.onCaption(this.director.composition('stage', { list: 'gallery' })) },
           ],
           on: { arrived: 'galleryHold', timeout: 'galleryHold', ...toObject, ...toHidden },
@@ -297,13 +273,25 @@ export class Stage {
     if (opts.capture) await this.dom.crossfade(name, 'out', CAPTURE_MS);
   }
 
+  /** Resolves once the layer's particles have formed its text and begun handing off to it. */
+  async formed(name: string): Promise<void> {
+    while (!['handoff', 'hurry', 'idle'].includes(this.director.stateOf(name) ?? 'idle')) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+  }
+
+  /** Shows the layer's text at once, as when the reader scrolls mid-formation. */
+  hurry(name: string): void {
+    if (this.layers.has(name)) this.director.send(`${name}:scrolled`);
+  }
+
   /** Lets go of text captured with `text(…, { capture: true })` that won't form anything new. */
   releaseText(name: string): void {
     if (this.layers.has(name)) this.director.send(`${name}:release`);
   }
 
   private budgetOf(name: string): number {
-    return name === 'page' ? LAYER_BUDGET.page : name === 'rail' ? LAYER_BUDGET.rail : LAYER_BUDGET.other;
+    return name === 'page' ? LAYER_BUDGET.page : name === 'rail' || (INTRO_LAYERS as readonly string[]).includes(name) ? LAYER_BUDGET.rail : LAYER_BUDGET.other;
   }
 
   private ensureLayer(name: string): Promise<void> {
@@ -313,11 +301,11 @@ export class Stage {
     const layer = { count: 0, ready: Promise.resolve() };
     this.layers.set(name, layer);
 
-    // Only an article takes the image's particles, as the image gives way to it; the entry field gives its
-    // particles to the first words. The rest condense near their glyphs.
-    const from = name === 'page' ? ['stage', 'entry'] : ['entry'];
+    // Only an article takes the image's particles, as the image gives way to it. The rest condense near their glyphs.
+    const from = name === 'page' ? ['stage'] : [];
     const size = { size: () => layer.count, from, exit: LEAVE };
-    const assign = { assign: 'text', order: 'reading', arrival: ARRIVAL } as const;
+    const isName = name === 'name';
+    const assign = { assign: 'text', order: 'reading', arrival: isName ? NAME_ARRIVAL : ARRIVAL } as const;
     const form = { [`custom:${name}:form`]: 'form', [`custom:${name}:capture`]: 'captured' };
 
     layer.ready = this.director.track({
@@ -334,7 +322,7 @@ export class Stage {
         letGo: { enter: [{ behavior: BURST }], on: { [`after:${BURST_MS * 2}`]: 'idle', ...form } },
         burst: { enter: [{ behavior: BURST }], on: { [`after:${BURST_MS}`]: 'form', [`custom:${name}:scrolled`]: 'hurry', ...form } },
         form: {
-          enter: [size, assign, { behavior: FORM, blendMs: 150 }],
+          enter: [size, assign, { behavior: isName ? NAME_FORM : FORM, blendMs: 150 }],
           on: { arrived: 'handoff', timeout: 'handoff', [`custom:${name}:scrolled`]: 'hurry', ...form },
         },
         // Scrolled mid-formation: what's in view now was never sampled, so the real text takes over at once.
@@ -355,39 +343,6 @@ export class Stage {
     return layer.ready;
   }
 
-  // ----- Entry -----
-
-  async startEntry(count: number): Promise<void> {
-    await this.director.track({
-      name: 'entry',
-      budget: count,
-      initial: 'unsettled',
-      states: {
-        unsettled: {
-          enter: [{ size: count }, { behavior: entryField(this.theme, 0.55), blendMs: 0 }],
-          on: { 'custom:settle': 'settled' },
-        },
-        settled: { enter: [{ behavior: settledField(this.theme), blendMs: 2200 }] },
-      },
-    });
-    this.start();
-  }
-
-  settleEntry(): void {
-    this.director.send('settle');
-  }
-
-  /**
-   * The site forms out of the entry field: `formText` lays out the page, whose words take their particles first;
-   * then the first image takes its, and the rest leave.
-   */
-  async finishEntry(formText: () => Promise<void>): Promise<void> {
-    await this.ready;
-    await formText();
-    this.director.send('gallery');
-    this.director.remove('entry', LEAVE);
-  }
-
   begin(): void {
     this.start();
   }
@@ -402,11 +357,6 @@ export class Stage {
     }
     const object = this.projectSlug && this.director.figure('stage', `object:${this.projectSlug}`);
     if (object) this.engine.updateFigure(object, { color: theme.particles.ink });
-
-    const entry = this.director.troupeOf('entry');
-    if (entry) {
-      this.engine.setBehavior(entry, this.director.stateOf('entry') === 'settled' ? settledField(theme) : entryField(theme, 0.55), 400);
-    }
   }
 
   // ----- Objects -----
