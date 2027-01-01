@@ -20,9 +20,9 @@ export function homeRail(): string {
         <li><a class="section" href="/work" data-link>Notable Work</a></li>
         <li><a class="section" href="/writings" data-link>Writing</a></li>
       </ul>
-      <div class="elsewhere" role="group" aria-label="Elsewhere">
-        ${[PERSON.links.slice(0, 3), PERSON.links.slice(3)].map((row) => `<ul>${row.map(elsewhereLink).join('')}</ul>`).join('')}
-      </div>
+      <ul class="elsewhere" aria-label="Elsewhere">
+        ${PERSON.links.map(elsewhereLink).join('')}
+      </ul>
     </nav>
   `);
 }
