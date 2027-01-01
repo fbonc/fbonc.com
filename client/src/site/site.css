@@ -85,6 +85,18 @@ button {
   text-align: inherit;
 }
 
+/* Raw canvas under everything: its weave and grain, in the theme's ink. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--ink);
+  opacity: 0.06;
+  mask: url('/canvas.svg') 0 0 / 512px 512px;
+}
+
 #particles {
   position: fixed;
   inset: 0;
